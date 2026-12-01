@@ -4,6 +4,7 @@ import {
   type ChatMessageDto,
   type ChatMessagePage,
   type ConversationPage,
+  type GroupPhotoDto,
   type SharedChatContentKind,
   type SharedChatItemPage,
 } from "@/shared/api/generated/portalApi";
@@ -63,6 +64,11 @@ export const messagesApi = portalApi.injectEndpoints({
       query: (conversationId) => ({ url: `/api/Conversations/${conversationId}/messages`, params: { pageSize: MESSAGES_PAGE_SIZE } }),
       keepUnusedDataFor: 0,
     }),
+    /** A page of the messages older than one as they are now: what a thread reads again of its older pages after a lost connection. */
+    readOlderChatMessages: build.query<ChatMessagePage, { conversationId: number; before: number }>({
+      query: ({ conversationId, before }) => ({ url: `/api/Conversations/${conversationId}/messages`, params: { pageSize: MESSAGES_PAGE_SIZE, before } }),
+      keepUnusedDataFor: 0,
+    }),
     readChatMessage: build.query<ChatMessageDto, number>({
       query: (messageId) => `/api/Conversations/messages/${messageId}`,
       keepUnusedDataFor: 0,
@@ -79,9 +85,10 @@ export const messagesApi = portalApi.injectEndpoints({
       }),
     }),
     /**
-     * The images and videos, files or links shared in a conversation, newest first. Without the tag as well: it is read
-     * when its panel opens and when a message comes while it is open, not for every "seen". Read again, it starts over
-     * from its first page instead of fetching every page it had.
+     * The images and videos, files or links shared in a conversation, newest first. Without the tag as well: it is not
+     * read again for every "seen". It is kept for a while after its panel closes, so opening it again shows what was read
+     * at once; its first page as it is now (readLatestSharedChatContent) is then put on top of it, as when a message comes
+     * while it is open (see SharedContentPanel). Read again (a retry), it starts over from its first page.
      */
     getSharedChatContentPages: build.infiniteQuery<SharedChatItemPage, { conversationId: number; kind: SharedChatContentKind }, number | null>({
       infiniteQueryOptions: {
@@ -93,11 +100,29 @@ export const messagesApi = portalApi.injectEndpoints({
         url: `/api/Conversations/${conversationId}/shared`,
         params: { kind, pageSize: SHARED_PAGE_SIZE, ...(pageParam ? { before: pageParam } : {}) },
       }),
+      keepUnusedDataFor: 10 * 60,
+    }),
+    /** The first page of shared content as it is now, to bring a kept list up to date. Without tags, as readLatestChatMessages. */
+    readLatestSharedChatContent: build.query<SharedChatItemPage, { conversationId: number; kind: SharedChatContentKind }>({
+      query: ({ conversationId, kind }) => ({ url: `/api/Conversations/${conversationId}/shared`, params: { kind, pageSize: SHARED_PAGE_SIZE } }),
+      keepUnusedDataFor: 0,
     }),
     // A presigned storage URL lasts an hour; it is read again after 50 minutes so a <video> never gets an expired one.
     getChatMediaUrl: build.query<ChatAttachmentUrlDto, string>({
       query: (id) => `/api/Conversations/attachments/${id}/url`,
       keepUnusedDataFor: 50 * 60,
+    }),
+    /**
+     * A group's new photo, as multipart/form-data: the generated `updateGroupPhoto` sends its body as JSON, which the back
+     * end's file endpoint cannot read.
+     */
+    uploadGroupPhoto: build.mutation<GroupPhotoDto, { id: number; photo: Blob }>({
+      query: ({ id, photo }) => {
+        const body = new FormData();
+        body.append("file", photo, "group-photo.jpg");
+        return { url: `/api/Conversations/${id}/photo`, method: "PUT", body };
+      },
+      invalidatesTags: ["Conversations"],
     }),
   }),
   overrideExisting: true,
@@ -109,6 +134,7 @@ export const {
   useSearchChatMessagePagesInfiniteQuery,
   useGetSharedChatContentPagesInfiniteQuery,
   useGetChatMediaUrlQuery,
+  useUploadGroupPhotoMutation,
 } = messagesApi;
 
 export const chatAttachmentPath = (id: string) => `/api/Conversations/attachments/${id}`;

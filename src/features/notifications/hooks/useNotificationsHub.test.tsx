@@ -3,6 +3,7 @@ import { Provider } from "react-redux";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { renderHook } from "vitest-browser-react";
 import { makeStore } from "@/core/store";
+import { onHubSignal, type HubSignal } from "@/shared/realtime/hub";
 import { applySessionRefresh } from "@/shared/session/sessionRotation";
 import { signedIn, signedOut } from "@/shared/session/sessionSlice";
 import { tokenExpiringIn } from "@/shared/session/token.testing";
@@ -236,4 +237,45 @@ test("a Typing signal reaches the page's other listeners but not the bell", asyn
 
   expect(heard).toEqual([{ kind: "Typing", broadcast: false, conversationId: 4, userId: 2 }]);
   expect(onSignal).not.toHaveBeenCalled();
+});
+
+test("a TypingStopped signal reaches the page's other listeners but not the bell", async () => {
+  const { useHubSignal } = await import("@/shared/realtime/hub");
+  const heard: unknown[] = [];
+  await renderHook(() => useHubSignal((signal) => heard.push(signal)));
+  const onSignal = vi.fn();
+  const { signIn } = await setup(onSignal);
+  await signIn();
+
+  fakeHub.last.signal("TypingStopped", false, { conversationId: 4, userId: 2 });
+
+  expect(heard).toEqual([{ kind: "TypingStopped", broadcast: false, conversationId: 4, userId: 2 }]);
+  expect(onSignal).not.toHaveBeenCalled();
+});
+
+test("a tab shown again reads the latest messages; after a long while hidden (maybe frozen), all loaded ones", async () => {
+  const heard: HubSignal[] = [];
+  const stop = onHubSignal((signal) => heard.push(signal));
+  try {
+    const { signIn } = await setup();
+    await signIn();
+    let visibility: DocumentVisibilityState = "visible";
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
+    const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+    const show = (hiddenFor: number) => {
+      visibility = "hidden";
+      document.dispatchEvent(new Event("visibilitychange"));
+      now.mockReturnValue(1_000_000 + hiddenFor);
+      visibility = "visible";
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+
+    show(5_000);
+    expect(heard).toEqual([{ kind: "Messages", broadcast: false, conversationId: null }]);
+    heard.length = 0;
+    show(120_000);
+    expect(heard).toEqual([{ kind: "Resync", broadcast: false }]);
+  } finally {
+    stop();
+  }
 });

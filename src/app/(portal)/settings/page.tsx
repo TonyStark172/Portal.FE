@@ -2,35 +2,30 @@
 
 import { Tabs } from "@heroui/react";
 import { useCurrentUser } from "@/features/auth";
-import { MeetingSettings } from "@/features/settings";
+import { MeetingSettings, PrivacySettings } from "@/features/settings";
 import { Permissions } from "@/shared/auth/permissions";
 import { useLocale } from "@/shared/i18n";
 
 /**
- * Settings of the organization, one tab per area. Only those who may change the organization see them; everyone else
- * keeps the placeholder until account settings get their screens.
+ * Settings, one tab per area: first the reader's own (privacy, for everyone), then the organization's, only for those
+ * who may change it.
  */
 export default function SettingsPage() {
   const { t } = useLocale();
   const { hasPermission } = useCurrentUser();
-  if (!hasPermission(Permissions.Organization.Update)) {
-    return (
-      <div className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold">{t("common.settings")}</h1>
-        <p className="text-muted">{t("common.settingsBuilding")}</p>
-      </div>
-    );
-  }
+  const organization = hasPermission(Permissions.Organization.Update);
   return (
     <section className="flex w-full flex-col gap-4">
       <h1 className="text-xl font-semibold">{t("common.settings")}</h1>
       <Tabs className="w-full">
         <Tabs.ListContainer className="w-fit max-w-full">
           <Tabs.List aria-label={t("common.settings")}>
-            <Tabs.Tab id="meetings">{t("settings.meetings.tab")}<Tabs.Indicator /></Tabs.Tab>
+            <Tabs.Tab id="privacy" className="whitespace-nowrap">{t("settings.privacy.tab")}<Tabs.Indicator /></Tabs.Tab>
+            {organization && <Tabs.Tab id="meetings" className="whitespace-nowrap">{t("settings.meetings.tab")}<Tabs.Indicator /></Tabs.Tab>}
           </Tabs.List>
         </Tabs.ListContainer>
-        <Tabs.Panel id="meetings" className="pt-4"><MeetingSettings /></Tabs.Panel>
+        <Tabs.Panel id="privacy" className="pt-4"><PrivacySettings /></Tabs.Panel>
+        {organization && <Tabs.Panel id="meetings" className="pt-4"><MeetingSettings /></Tabs.Panel>}
       </Tabs>
     </section>
   );

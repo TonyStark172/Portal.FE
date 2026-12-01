@@ -62,6 +62,14 @@ export function matchRanges(text: string, terms: string[]): [number, number][] {
  */
 export function excerptAround(text: string, terms: string[], length = 160): string {
   if (text.length <= length) return text;
+  const start = excerptStart(text, terms, length);
+  const end = Math.min(text.length, start + length);
+  return `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`;
+}
+
+/** Where excerptAround starts cutting `text` (0: from its start). */
+export function excerptStart(text: string, terms: string[], length = 160): number {
+  if (text.length <= length) return 0;
   const first = matchRanges(text, terms)[0]?.[0] ?? 0;
   let start = Math.max(0, first - 40);
   if (start > 0) {
@@ -69,8 +77,7 @@ export function excerptAround(text: string, terms: string[], length = 160): stri
     const space = text.indexOf(" ", start);
     if (space >= 0 && space < first) start = space + 1;
   }
-  const end = Math.min(text.length, start + length);
-  return `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`;
+  return start;
 }
 
 /** The text with the words found marked, whatever their accents and case as written. */

@@ -17,7 +17,7 @@ const MAX_PICKED_MB = 10;
  * circle (AvatarCropper). `onPicked` receives the fitted picture; nothing is uploaded. `elements` (the hidden file
  * input and the cropper) must be rendered by the caller.
  */
-export function useAvatarPicker(onPicked: (avatar: Blob) => void) {
+export function useAvatarPicker(onPicked: (avatar: Blob) => void, options: { title?: string } = {}) {
   const { t } = useLocale();
   const fileInput = useRef<HTMLInputElement>(null);
   // The picture being fitted, and a key giving each picked picture a fresh cropper.
@@ -56,6 +56,7 @@ export function useAvatarPicker(onPicked: (avatar: Blob) => void) {
       <AvatarCropper
         key={picked?.key}
         file={picked?.file ?? null}
+        title={options.title}
         isSaving={false}
         onSave={(avatar) => {
           onPicked(avatar);

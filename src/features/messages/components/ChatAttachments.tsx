@@ -1,46 +1,82 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import { useStore } from "react-redux";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { skipToken } from "@reduxjs/toolkit/query";
 import { Skeleton, toast } from "@heroui/react";
 import { ArrowDownToLine } from "@gravity-ui/icons";
 import { FileFormatIcon, formatFileSize } from "@/features/posts/components/AttachmentList";
-import { fetchProtected } from "@/shared/api/fetchProtected";
 import type { ChatAttachmentDto } from "@/shared/api/generated/portalApi";
 import { useLocale } from "@/shared/i18n";
-import type { SessionState } from "@/shared/session/sessionSlice";
-import { ImagePreviewModal } from "@/shared/ui/ImagePreviewModal";
-import { chatAttachmentPath, chatThumbnailPath, useGetChatMediaUrlQuery } from "../api";
-import { useChatImage, useSeen } from "../hooks/useChatImage";
+import { useGetChatMediaUrlQuery } from "../api";
+import { useSeen } from "../hooks/useChatImage";
+import { useChatThumbnail, useDownloadChatAttachment } from "../hooks/useChatMedia";
+import { EnsureMediaGallery, mediaKey, useGalleryThumbnail, useMediaGallery, type MediaItem } from "./MediaGallery";
+
+export { useChatThumbnail, useDownloadChatAttachment, useOpenedChatImage } from "../hooks/useChatMedia";
 
 /** The largest a lone image is drawn in a bubble (CSS pixels); its smaller copy has twice as many for dense screens. */
 const MAX_BUBBLE_HEIGHT = 288;
 const MAX_BUBBLE_WIDTH = 320;
-
-/** Downloads a file under its original name (a plain link could not send the access token). */
-export function useDownloadChatAttachment() {
-  const store = useStore<{ session: SessionState }>();
-  return useCallback(
-    async (attachment: ChatAttachmentDto) => {
-      const response = await fetchProtected(store, chatAttachmentPath(attachment.id));
-      if (!response.ok) throw new Error(String(response.status));
-      const url = URL.createObjectURL(await response.blob());
-      const link = Object.assign(document.createElement("a"), { href: url, download: attachment.fileName });
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    },
-    [store],
-  );
-}
+/** How long an image's smaller copy takes to fade in (the `duration-200` it is drawn with). */
+const FADE_MS = 200;
 
 /**
- * What a list or a bubble shows of an image: its smaller copy, downloaded once it comes near the screen. A GIF is shown
- * itself where it should move (`animated`), since its smaller copy is a still.
+ * An image's smaller copy (`src`, once it is there) over what stands in for it, both filling the box they are drawn in
+ * (which should be `relative` and clip what overflows): the tiny copy the server sent along (`preview`), blurred, or a
+ * placeholder when there is none. The copy is shown once decoded, never half-painted, fading in over the blurred one,
+ * which then goes. `onShown` is told when the copy is shown.
  */
-export function useChatThumbnail(attachment: ChatAttachmentDto, seen: boolean, animated = false): string | undefined {
-  const moving = animated && attachment.contentType === "image/gif";
-  return useChatImage(moving ? chatAttachmentPath(attachment.id) : chatThumbnailPath(attachment.id), seen);
+export function ChatThumbnailImage({ src, preview, alt, className, onShown }: {
+  src: string | undefined;
+  preview: string | null | undefined;
+  alt: string;
+  className: string;
+  onShown?: () => void;
+}) {
+  const [phase, setPhase] = useState<"waiting" | "fading" | "shown">("waiting");
+  useEffect(() => {
+    if (phase !== "fading") return;
+    // Once the copy covers it, the blurred one goes (a timer: with reduced motion there is no transition to end).
+    const timer = setTimeout(() => setPhase("shown"), FADE_MS);
+    return () => clearTimeout(timer);
+  }, [phase]);
+
+  return (
+    <>
+      {phase !== "shown" && preview && (
+        // eslint-disable-next-line @next/next/no-img-element -- a data URL of a few hundred bytes sent with the message
+        <img
+          src={preview}
+          alt=""
+          aria-hidden
+          // Scaled a little so its blurred edges stay outside the box.
+          className="pointer-events-none absolute inset-0 size-full scale-115 object-cover blur-sm"
+        />
+      )}
+      {phase === "waiting" && !preview && <Skeleton aria-hidden className="absolute inset-0 rounded-none" />}
+      {src && (
+        // eslint-disable-next-line @next/next/no-img-element -- an object URL of an authenticated download
+        <img
+          src={src}
+          alt={alt}
+          decoding="async"
+          onLoad={(event) => {
+            // Shown only once decoded: never a half-painted frame over what stands in for it.
+            void event.currentTarget
+              .decode()
+              .catch(() => {})
+              .then(() => {
+                setPhase((current) => (current === "waiting" ? "fading" : current));
+                onShown?.();
+              });
+          }}
+          className={`relative transition-opacity duration-200 motion-reduce:transition-none ${
+            phase === "waiting" ? "opacity-0" : "opacity-100"
+          } ${className}`}
+        />
+      )}
+    </>
+  );
 }
 
 /** The size a lone image takes in a bubble, known before it loads when the server measured it. */
@@ -52,67 +88,73 @@ export function bubbleImageSize(attachment: Pick<ChatAttachmentDto, "width" | "h
 }
 
 /**
- * An image in a bubble: a placeholder of its final shape until its smaller copy is there (nothing below it moves when it
- * arrives), then the copy fading in. The image itself is only downloaded when it is opened.
+ * An image in a bubble: its blurred tiny copy (or a placeholder) in its final shape until its smaller copy is there
+ * (nothing below it moves when it arrives), then the copy fading in. Pressing it opens the viewer of the gallery it is
+ * in (the conversation's images), which downloads the image itself, ahead of the rest.
  */
-function ChatImage({ attachment, single }: { attachment: ChatAttachmentDto; single: boolean }) {
+function ChatImage({ attachment, messageId, single, flush }: {
+  attachment: ChatAttachmentDto;
+  messageId: number | undefined;
+  single: boolean;
+  /** Cut by what it is in (a bubble's corners): no rounding of its own. */
+  flush: boolean;
+}) {
   const { t } = useLocale();
-  const [ref, seen] = useSeen<HTMLButtonElement>();
-  const thumbnail = useChatThumbnail(attachment, seen, true);
+  const gallery = useMediaGallery();
+  const key = mediaKey(messageId, attachment.id);
+  const [seenRef, , level] = useSeen<HTMLButtonElement>();
+  const galleryRef = useGalleryThumbnail(key);
+  const ref = useCallback((element: HTMLButtonElement | null) => {
+    seenRef(element);
+    const forget = galleryRef(element);
+    return () => {
+      seenRef(null);
+      forget?.();
+    };
+  }, [seenRef, galleryRef]);
+  const thumbnail = useChatThumbnail(attachment, level, true);
   const [shown, setShown] = useState(false);
-  const [isOpen, setOpen] = useState(false);
-  const original = useChatImage(chatAttachmentPath(attachment.id), isOpen);
   const size = single ? bubbleImageSize(attachment) : null;
 
   return (
-    <>
-      <button
-        ref={ref}
-        type="button"
-        onClick={() => setOpen(true)}
-        aria-label={t("messages.openImage").replace("{name}", attachment.fileName)}
-        style={size ? { width: size.width, aspectRatio: `${size.width} / ${size.height}` } : undefined}
-        className={`relative block overflow-hidden rounded-xl bg-default outline-none focus-visible:ring-2 focus-visible:ring-focus ${
-          single ? (size ? "max-w-full" : `max-w-full ${shown ? "" : "size-40"}`) : "aspect-square w-full"
-        }`}
-      >
-        {!shown && <Skeleton aria-hidden className="absolute inset-0 rounded-none" />}
-        {thumbnail && (
-          // eslint-disable-next-line @next/next/no-img-element -- an object URL of an authenticated download
-          <img
-            src={thumbnail}
-            alt={attachment.fileName}
-            decoding="async"
-            onLoad={() => setShown(true)}
-            className={`transition-opacity duration-200 motion-reduce:transition-none ${shown ? "opacity-100" : "opacity-0"} ${
-              single && !size ? "max-h-72 w-auto max-w-full object-contain" : "size-full object-cover"
-            }`}
-          />
-        )}
-      </button>
-      {/* The smaller copy at once, the image itself over it when it has come. */}
-      <ImagePreviewModal src={original ?? thumbnail} alt={attachment.fileName} label={attachment.fileName} isOpen={isOpen} onOpenChange={setOpen} />
-    </>
+    <button
+      ref={ref}
+      type="button"
+      onClick={(event) => gallery?.open(key, event.currentTarget, { key, attachment, messageId })}
+      aria-label={t("messages.openImage").replace("{name}", attachment.fileName)}
+      style={size ? { width: size.width, aspectRatio: `${size.width} / ${size.height}` } : undefined}
+      className={`relative block overflow-hidden bg-default outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus ${
+        flush ? "" : "rounded-xl"
+      } ${single ? (size ? "mx-auto max-w-full" : `mx-auto max-w-full ${shown ? "" : "size-40"}`) : "aspect-square w-full"}`}
+    >
+      <ChatThumbnailImage
+        src={thumbnail}
+        preview={attachment.preview}
+        alt={attachment.fileName}
+        onShown={() => setShown(true)}
+        className={single && !size ? "max-h-72 w-auto max-w-full object-contain" : "size-full object-cover"}
+      />
+    </button>
   );
 }
 
 /** A video that plays in place; its address is only asked for once it comes near the screen. */
-function ChatVideo({ attachment }: { attachment: ChatAttachmentDto }) {
+function ChatVideo({ attachment, flush }: { attachment: ChatAttachmentDto; flush: boolean }) {
   const [ref, seen] = useSeen<HTMLDivElement>();
   const { data } = useGetChatMediaUrlQuery(seen ? attachment.id : skipToken, { refetchOnMountOrArgChange: 50 * 60 });
   return (
     <div ref={ref} className="max-w-full">
       {data ? (
-        <video src={data.url} controls preload="metadata" className="max-h-72 max-w-full rounded-xl bg-black" />
+        <video src={data.url} controls preload="metadata" className={`mx-auto block max-h-72 max-w-full bg-black ${flush ? "" : "rounded-xl"}`} />
       ) : (
-        <Skeleton className="h-40 w-60 max-w-full rounded-xl" />
+        <Skeleton className={`h-40 w-60 max-w-full ${flush ? "rounded-none" : "rounded-xl"}`} />
       )}
     </div>
   );
 }
 
-/** A file as a card: icon, name, size; pressing it downloads it. */
-export function ChatFileCard({ attachment, mine }: { attachment: ChatAttachmentDto; mine: boolean }) {
+/** A file as a card: icon, name, size; pressing it downloads it. In a bubble it takes the bubble's own text colour. */
+export function ChatFileCard({ attachment, mine, inBubble = false }: { attachment: ChatAttachmentDto; mine: boolean; inBubble?: boolean }) {
   const { t } = useLocale();
   const download = useDownloadChatAttachment();
   return (
@@ -120,33 +162,57 @@ export function ChatFileCard({ attachment, mine }: { attachment: ChatAttachmentD
       type="button"
       onClick={() => download(attachment).catch(() => toast.danger(t("common.genericError")))}
       className={`flex w-64 max-w-full items-center gap-3 rounded-xl border px-3 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-focus ${
-        mine ? "border-accent/30 bg-accent/10" : "border-separator bg-surface"
+        inBubble ? "border-current/15 bg-current/8 hover:bg-current/12" : mine ? "border-accent/30 bg-accent/10" : "border-separator bg-surface"
       }`}
     >
       <FileFormatIcon fileName={attachment.fileName} />
       <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate text-sm font-medium text-foreground">{attachment.fileName}</span>
-        <span className="text-xs text-muted">{formatFileSize(attachment.size)}</span>
+        <span className={`truncate text-sm font-medium ${inBubble ? "" : "text-foreground"}`}>{attachment.fileName}</span>
+        <span className={`text-xs ${inBubble ? "opacity-70" : "text-muted"}`}>{formatFileSize(attachment.size)}</span>
       </span>
-      <ArrowDownToLine className="size-4 shrink-0 text-muted" aria-label={t("messages.download")} />
+      <ArrowDownToLine className={`size-4 shrink-0 ${inBubble ? "opacity-70" : "text-muted"}`} aria-label={t("messages.download")} />
     </button>
   );
 }
 
-/** The attachments of a message: images in a grid (one alone at its own shape), videos that play in place, files as cards. */
-export function ChatAttachments({ attachments, mine }: { attachments: ChatAttachmentDto[]; mine: boolean }) {
+/**
+ * The attachments of a message (`messageId`, when it is one the server has): images in a grid (one alone at its own
+ * shape), opening the viewer of the conversation's gallery when there is one (else of the message's own images); videos
+ * that play in place; files as cards. `flush`: the images and videos have no rounding of their own and lie close
+ * together, cut by what they are in (a bubble's corners, as Telegram's albums); `inBubble`: the files are drawn on a
+ * bubble's colour.
+ */
+export function ChatAttachments({ attachments, messageId, mine, flush = false, inBubble = false }: {
+  attachments: ChatAttachmentDto[];
+  messageId?: number;
+  mine: boolean;
+  flush?: boolean;
+  inBubble?: boolean;
+}) {
   const images = attachments.filter((a) => a.kind === "Image");
   const videos = attachments.filter((a) => a.kind === "Video");
   const files = attachments.filter((a) => a.kind === "Attachment");
+  const ownGallery = useMemo<MediaItem[]>(
+    () => attachments.filter((a) => a.kind === "Image").map((attachment) => ({ key: mediaKey(messageId, attachment.id), attachment, messageId })),
+    [attachments, messageId],
+  );
   return (
-    <div className={`flex max-w-full flex-col gap-1 ${mine ? "items-end" : "items-start"}`}>
+    <div className={`flex max-w-full flex-col ${flush ? "items-stretch gap-0.5" : `gap-1 ${mine ? "items-end" : "items-start"}`}`}>
       {images.length > 0 && (
-        <div className={images.length === 1 ? "max-w-full" : `grid w-64 max-w-full gap-1 ${images.length === 2 || images.length === 4 ? "grid-cols-2" : "grid-cols-3"}`}>
-          {images.map((image) => <ChatImage key={image.id} attachment={image} single={images.length === 1} />)}
-        </div>
+        <EnsureMediaGallery items={ownGallery}>
+          <div
+            className={
+              images.length === 1
+                ? "max-w-full"
+                : `grid w-64 max-w-full ${flush ? "gap-0.5" : "gap-1"} ${images.length === 2 || images.length === 4 ? "grid-cols-2" : "grid-cols-3"}`
+            }
+          >
+            {images.map((image) => <ChatImage key={image.id} attachment={image} messageId={messageId} single={images.length === 1} flush={flush} />)}
+          </div>
+        </EnsureMediaGallery>
       )}
-      {videos.map((video) => <ChatVideo key={video.id} attachment={video} />)}
-      {files.map((file) => <ChatFileCard key={file.id} attachment={file} mine={mine} />)}
+      {videos.map((video) => <ChatVideo key={video.id} attachment={video} flush={flush} />)}
+      {files.map((file) => <ChatFileCard key={file.id} attachment={file} mine={mine} inBubble={inBubble} />)}
     </div>
   );
 }

@@ -5,11 +5,13 @@ import { page } from "vitest/browser";
 import { makeStore } from "@/core/store";
 import { portalApi, type ChatMessageDto, type ChatMessagePage } from "@/shared/api/generated/portalApi";
 import { emitHubSignal } from "@/shared/realtime/hub";
+import { messagesApi } from "../api";
+import { addUnconfirmed, type UnconfirmedMessage } from "../lib/messagePages";
 import { useThreadMessages } from "./useThreadMessages";
 
 afterEach(() => vi.restoreAllMocks());
 
-const message = (id: number, content = `m${id}`) => ({ id, content, kind: "Text" }) as ChatMessageDto;
+const message = (id: number, content = `m${id}`) => ({ id, content, kind: "Text", clientMessageId: null }) as ChatMessageDto;
 const pageOf = (ids: number[], nextBefore: number | null = null, nextAfter: number | null = null): ChatMessagePage => ({
   items: ids.map((id) => message(id)),
   nextBefore,
@@ -25,6 +27,7 @@ function Harness() {
       <p data-testid="around">{String(thread.around)}</p>
       <button type="button" onClick={() => thread.showAround(500)}>around 500</button>
       <button type="button" onClick={() => void thread.goToLatest()}>latest</button>
+      <button type="button" onClick={() => void thread.older.fetchNextPage()}>older</button>
     </div>
   );
 }
@@ -131,5 +134,152 @@ describe("the messages of an open thread", () => {
     await page.getByRole("button", { name: "latest" }).click();
     await expect.element(shown()).toHaveTextContent("900:m900 899:m899");
     await expect.element(page.getByTestId("around")).toHaveTextContent("null");
+  });
+});
+
+describe("the messages of an open thread after a lost connection", () => {
+  const older = () => page.getByRole("button", { name: "older" }).click();
+  const resync = () => emitHubSignal({ kind: "Resync", broadcast: false });
+  const readsBefore = (asked: string[]) => asked.filter((key) => key.startsWith("/7/messages?before="));
+
+  test("correct older loaded messages edited, recalled or removed meanwhile, and still merge the latest page", async () => {
+    let latest = pageOf([6, 5, 4], 4);
+    let earlier = pageOf([3, 2, 1]);
+    const { asked } = await open({ "/7/messages": () => latest, "/7/messages?before=4": () => earlier });
+    await expect.element(shown()).toHaveTextContent("6:m6 5:m5 4:m4");
+    await older();
+    await expect.element(shown()).toHaveTextContent("6:m6 5:m5 4:m4 3:m3 2:m2 1:m1");
+
+    // While disconnected: 7 came, 3 was edited, 1 recalled, 2 removed.
+    latest = pageOf([7, 6, 5, 4], 4);
+    earlier = { items: [message(3, "edited"), message(1, "recalled")], nextBefore: null, nextAfter: null };
+    resync();
+    await expect.element(shown()).toHaveTextContent("7:m7 6:m6 5:m5 4:m4 3:edited 1:recalled");
+    expect(readsBefore(asked)).toEqual(["/7/messages?before=4", "/7/messages?before=4"]);
+  });
+
+  test("keep the messages still on their way last and those refused in their places", async () => {
+    let earlier = pageOf([3, 2, 1]);
+    const { store } = await open({ "/7/messages": () => pageOf([6, 5, 4], 4), "/7/messages?before=4": () => earlier });
+    await expect.element(shown()).toHaveTextContent("6:m6");
+    await older();
+    await expect.element(shown()).toHaveTextContent("1:m1");
+    store.dispatch(
+      messagesApi.util.updateQueryData("getChatMessagePages", { conversationId: 7, around: null }, (data) => {
+        addUnconfirmed(data, { ...message(-1, "refused"), clientMessageId: "a", afterId: 2, failed: true } as UnconfirmedMessage);
+        addUnconfirmed(data, { ...message(-2, "sending"), clientMessageId: "b" } as UnconfirmedMessage);
+      }),
+    );
+    await expect.element(shown()).toHaveTextContent("-2:sending 6:m6 5:m5 4:m4 3:m3 -1:refused 2:m2 1:m1");
+
+    earlier = { items: [message(3, "edited"), message(1)], nextBefore: null, nextAfter: null };
+    resync();
+    await expect.element(shown()).toHaveTextContent("-2:sending 6:m6 5:m5 4:m4 3:edited -1:refused 1:m1");
+  });
+
+  test("read the pages again once more at most however many times the connection comes back meanwhile", async () => {
+    const { asked } = await open({ "/7/messages": () => pageOf([6, 5, 4], 4), "/7/messages?before=4": () => pageOf([3, 2, 1]) });
+    await expect.element(shown()).toHaveTextContent("6:m6");
+    await older();
+    await expect.element(shown()).toHaveTextContent("1:m1");
+    const before = asked.length;
+
+    resync();
+    resync();
+    resync();
+    await vi.waitUntil(() => readsBefore(asked).length === 3);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    // Twice the latest page and the older one: the first resync, and one more for those that came meanwhile.
+    expect(asked.slice(before).sort()).toEqual(["/7/messages", "/7/messages", "/7/messages?before=4", "/7/messages?before=4"]);
+  });
+
+  test("read only a few pages again when many are loaded: the newest", async () => {
+    const answers: Record<string, () => ChatMessagePage> = { "/7/messages": () => pageOf([10], 10) };
+    for (let id = 9; id >= 1; id--) answers[`/7/messages?before=${id + 1}`] = () => pageOf([id], id === 1 ? null : id);
+    const { asked } = await open(answers);
+    await expect.element(shown()).toHaveTextContent("10:m10");
+    for (let id = 9; id >= 3; id--) {
+      await older();
+      await expect.element(shown()).toHaveTextContent(`${id}:m${id}`);
+    }
+    const before = asked.length;
+
+    resync();
+    await vi.waitUntil(() => asked.length - before === 5);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(asked.slice(before)).toEqual(["/7/messages", "/7/messages?before=10", "/7/messages?before=9", "/7/messages?before=8", "/7/messages?before=7"]);
+  });
+
+  test("read a window around a message again from its newest message, without the latest page", async () => {
+    let window = pageOf([501, 500, 499], 499, 501);
+    const { asked } = await open({
+      "/7/messages": () => pageOf([900, 899], 899),
+      "/7/messages?around=500": () => window,
+      "/7/messages?before=502": () => window,
+    });
+    await expect.element(shown()).toHaveTextContent("900:m900");
+    await page.getByRole("button", { name: "around 500" }).click();
+    await expect.element(shown()).toHaveTextContent("501:m501 500:m500 499:m499");
+    const before = asked.length;
+
+    window = { items: [message(501), message(499)], nextBefore: 498, nextAfter: null };
+    resync();
+    await expect.element(shown()).toHaveTextContent("501:m501 499:m499");
+    expect(asked.slice(before)).toEqual(["/7/messages?before=502"]);
+  });
+
+  test("are not read again on an ordinary signal", async () => {
+    let latest = pageOf([6, 5, 4], 4);
+    const { asked } = await open({ "/7/messages": () => latest, "/7/messages?before=4": () => pageOf([3, 2, 1]) });
+    await expect.element(shown()).toHaveTextContent("6:m6");
+    await older();
+    await expect.element(shown()).toHaveTextContent("1:m1");
+
+    latest = pageOf([7, 6, 5, 4], 4);
+    emitHubSignal({ kind: "Messages", broadcast: false, conversationId: 7, messageId: 7 });
+    emitHubSignal({ kind: "Messages", broadcast: true, conversationId: null });
+    await expect.element(shown()).toHaveTextContent("7:m7 6:m6");
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(readsBefore(asked)).toEqual(["/7/messages?before=4"]);
+  });
+});
+
+describe("the messages of an open thread that delete themselves", () => {
+  const older = () => page.getByRole("button", { name: "older" }).click();
+  const readsBefore = (asked: string[]) => asked.filter((key) => key.startsWith("/7/messages?before="));
+
+  test("are read again, older loaded pages too, when the hub says many messages went at once", async () => {
+    let latest = pageOf([6, 5, 4], 4);
+    let earlier = pageOf([3, 2, 1]);
+    const { asked } = await open({ "/7/messages": () => latest, "/7/messages?before=4": () => earlier });
+    await expect.element(shown()).toHaveTextContent("6:m6 5:m5 4:m4");
+    await older();
+    await expect.element(shown()).toHaveTextContent("6:m6 5:m5 4:m4 3:m3 2:m2 1:m1");
+
+    // Deleted by the server's expiry pass: 5 and 2.
+    latest = pageOf([6, 4], 4);
+    earlier = pageOf([3, 1]);
+    emitHubSignal({ kind: "Messages", broadcast: false, conversationId: 7, messageId: null, many: true });
+    await expect.element(shown()).toHaveTextContent(/^6:m6 4:m4 3:m3 1:m1$/);
+    expect(readsBefore(asked)).toEqual(["/7/messages?before=4", "/7/messages?before=4"]);
+  });
+
+  test("leave as their time comes, without a read", async () => {
+    const soon = new Date(Date.now() + 400).toISOString();
+    const later = new Date(Date.now() + 60 * 60_000).toISOString();
+    const expiring = (id: number, expiresAt: string | null) => ({ ...message(id), expiresAt });
+    const { asked } = await open({
+      "/7/messages": () => ({ items: [expiring(3, later), expiring(2, soon), expiring(1, null)], nextBefore: null, nextAfter: null }),
+    });
+    await expect.element(shown()).toHaveTextContent(/^3:m3 2:m2 1:m1$/);
+    const reads = asked.length;
+    await expect.element(shown()).toHaveTextContent(/^3:m3 1:m1$/);
+    expect(asked.length).toBe(reads);
+  });
+
+  test("never show one whose time has come already", async () => {
+    const gone = { ...message(2), expiresAt: new Date(Date.now() - 1000).toISOString() };
+    await open({ "/7/messages": () => ({ items: [message(3), gone, message(1)], nextBefore: null, nextAfter: null }) });
+    await expect.element(shown()).toHaveTextContent(/^3:m3 1:m1$/);
   });
 });

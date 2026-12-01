@@ -263,7 +263,7 @@
           "Conversations"
         ],
         "summary": "Get my conversations",
-        "description": "The latest message first; conversations with nothing to read are left out. search matches a group's name or a member's name. Pass nextCursor from the previous page as cursor to read the next one.",
+        "description": "The latest message first (a reaction does not move a conversation); conversations with nothing to read are left out. search matches a group's name or a member's name. Pass nextCursor from the previous page as cursor to read the next one.",
         "operationId": "GetConversations",
         "parameters": [
           {
@@ -407,7 +407,7 @@
           "Conversations"
         ],
         "summary": "Create a group",
-        "description": "A name and at least two colleagues besides the current user, who administers it.",
+        "description": "A name and at least two colleagues besides the current user, who becomes its Leader; the others join as Members.",
         "operationId": "CreateGroupConversation",
         "requestBody": {
           "content": {
@@ -499,6 +499,7 @@
           "Conversations"
         ],
         "summary": "Rename a group",
+        "description": "The Leader and Deputies; Members too while memberPermissions.changeInfo (403 otherwise). 409 once the group is dissolved.",
         "operationId": "RenameConversation",
         "parameters": [
           {
@@ -548,6 +549,7 @@
           "Conversations"
         ],
         "summary": "Add colleagues to a group",
+        "description": "The Leader and Deputies; Members too while memberPermissions.addMembers (403 otherwise). They join as Members. 409 once the group is dissolved.",
         "operationId": "AddConversationMembers",
         "parameters": [
           {
@@ -597,7 +599,7 @@
           "Conversations"
         ],
         "summary": "Remove someone from a group",
-        "description": "Only the group's administrators.",
+        "description": "The Leader removes anyone, a Deputy only Members (403 otherwise). 409 once the group is dissolved.",
         "operationId": "RemoveConversationMember",
         "parameters": [
           {
@@ -646,6 +648,7 @@
           "Conversations"
         ],
         "summary": "Leave a group",
+        "description": "The body is optional. The Leader names the next leader in newLeaderId (an active member; 400 otherwise), handed on and left at once; without it, 409 — unless they are the last one in the group (leaving dissolves it) or everyone else is deactivated (it passes on by itself). A dissolved group can always be left.",
         "operationId": "LeaveConversation",
         "parameters": [
           {
@@ -658,6 +661,462 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/LeaveConversationCommand"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/Conversations/{id}/members/{userId}/role": {
+      "put": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Appoint or dismiss a deputy",
+        "description": "Only the group's Leader (403). role: Deputy appoints an active member (at most 10 deputies, 409 beyond), Member dismisses a deputy. The Leader's own role cannot be changed here (409): hand the group on instead.",
+        "operationId": "SetConversationMemberRole",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "userId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetConversationMemberRoleCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/Conversations/{id}/leadership": {
+      "post": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Hand a group on to a new leader",
+        "description": "Only the group's Leader (403). userId, an active member (400 otherwise), becomes the Leader; the current Leader becomes a Member.",
+        "operationId": "TransferGroupLeadership",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferGroupLeadershipCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/Conversations/{id}/permissions": {
+      "put": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Change what a group's members may do",
+        "description": "Only the group's Leader (403); 409 once the group is dissolved. All ten member permissions, as they are to be; the Leader and Deputies are never limited. Everyone sees a line (GroupSettingsChanged) when something changed.",
+        "operationId": "UpdateGroupPermissions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupMemberPermissionsDto"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/Conversations/{id}/history-visibility": {
+      "put": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Show or hide a group's history from new members",
+        "description": "Only the group's Leader (403); 409 for a direct conversation or once the group is dissolved. newMembersSeeHistory false: people added from now on see the group only from the line saying they were added (no older messages, pins, quotes or files); true: everything, as by default. Those already in the group are not concerned. Everyone sees a line (HistoryVisibilityChanged) when it changed.",
+        "operationId": "UpdateGroupHistoryVisibility",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateGroupHistoryVisibilityCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/Conversations/{id}/photo": {
+      "get": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Get a group's photo",
+        "description": "For its members only (404 otherwise, and without a photo). The photoUrl of a conversation carries a version, so the response can be cached.",
+        "operationId": "GetGroupPhoto",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Change a group's photo",
+        "description": "A JPEG, PNG or WebP image of at most 2 MB (form field \"file\"); returns its URL. The Leader and Deputies; Members too while memberPermissions.changeInfo (403 otherwise). 409 for a direct conversation or once the group is dissolved.",
+        "operationId": "UpdateGroupPhoto",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "required": [
+                  "file"
+                ],
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "$ref": "#/components/schemas/IFormFile"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupPhotoDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Remove a group's photo",
+        "description": "Who may change the photo may remove it (see UpdateGroupPhoto).",
+        "operationId": "DeleteGroupPhoto",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/Conversations/{id}/dissolve": {
+      "post": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Dissolve a group",
+        "description": "Only the group's Leader (403). The group becomes read-only history: reading, searching, hiding, clearing, muting and leaving still work; every other change is refused (409).",
+        "operationId": "DissolveGroup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/Conversations/{id}/auto-delete": {
+      "put": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Set a conversation's auto-delete timer",
+        "description": "seconds: 0 (off); 1–6 days (86400 × n); 1–3 weeks (604800 × n); 1–6 months of 30 days (2592000 × n); or 1 year (31536000); anything else 400. Each message sent from then on is deleted for everyone, for good (rows and files), that many seconds after it was sent (its expiresAt); messages already there are not concerned, and system lines never expire. Either person in a direct conversation; in a group whoever may change its info (memberPermissions.changeInfo; the Leader and Deputies always), 403 otherwise; 409 once the group is dissolved. Everyone sees a line (AutoDeleteChanged, eventNames [who, seconds]) when it changed.",
+        "operationId": "SetConversationAutoDelete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetConversationAutoDeleteCommand"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {
             "description": "No Content"
@@ -774,8 +1233,56 @@
           "Conversations"
         ],
         "summary": "Mark a conversation as read",
-        "description": "Up to its latest message. The others in the conversation are told, so they see it was seen.",
+        "description": "Up to the message upToMessageId, or up to its latest message without it (never past the latest, never backwards). The others in the conversation are told, so they see it was seen.",
         "operationId": "MarkConversationRead",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "upToMessageId",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/Conversations/{id}/reactions/seen": {
+      "put": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Mark the reactions to my messages as seen",
+        "description": "The others' reactions to these messages of the current user (at most 100), which they have now seen: the conversation's unreadReactionCount goes down. Other messages are ignored; marking again changes nothing.",
+        "operationId": "MarkReactionsSeen",
         "parameters": [
           {
             "name": "id",
@@ -787,6 +1294,66 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkReactionsSeenCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/Conversations/{id}/mentions/seen": {
+      "put": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Mark the messages calling me as seen",
+        "description": "Messages of the conversation that mention the current user or everyone, or answer them (at most 100), which they have now seen: the conversation's unreadMentionCount goes down. Other messages are ignored; marking again changes nothing. Reading the conversation (PUT {id}/read) does not do this.",
+        "operationId": "MarkMentionsSeen",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkMentionsSeenCommand"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {
             "description": "No Content"
@@ -891,7 +1458,7 @@
           "Conversations"
         ],
         "summary": "Send a message",
-        "description": "Plain text (at most 4000 characters) and/or up to 10 attachments uploaded first; replyToId answers a message. 409 when nobody else in the conversation has an active account.",
+        "description": "Plain text (at most 4000 characters) and/or up to 10 attachments uploaded first; replyToId answers a message. 409 when nobody else in the conversation has an active account or the group is dissolved; 403 for a Member of a group whose memberPermissions do not allow what it carries: text needs sendMessages (attachments alone do not), a web address (http:// or https://) sendLinks, images sendPhotos, videos sendVideos, other files sendFiles. In a group, mentions are ranges of the text (offset and length in UTF-16 code units, each starting with @) naming members, or everyone with userId null (Leader and Deputies only, 403 otherwise); 400 for a range that is not valid, or someone not in the group or oneself. Ignored in a direct conversation.",
         "operationId": "SendChatMessage",
         "parameters": [
           {
@@ -921,6 +1488,124 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ChatMessageDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/Conversations/{id}/messages/forward": {
+      "post": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Forward several messages",
+        "description": "1 to 100 messages of the conversation chosen together, to conversations of mine and to colleagues, as ForwardChatMessage: each place gets the copies in the order they were sent and one signal. All or nothing: 404 when one is not a message of the conversation I can see, 409 for a poll, group line or recalled message among them or a dissolved group, 403 when a place's member permissions do not let me send one of them. Returns the conversations they went to.",
+        "operationId": "ForwardChatMessages",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForwardChatMessagesCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
+    "/api/Conversations/{id}/messages/delete": {
+      "post": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Delete several messages",
+        "description": "1 to 100 messages of the conversation chosen together. forEveryone: those I may recall (as RecallChatMessage) are recalled, the others removed for me only (someone else's I may not recall, group lines, recalled ones, anything in a dissolved group); otherwise all are removed for me only. Ids that are not messages of the conversation I can see are refused, nothing done. One signal: to everyone when something was recalled, else to me.",
+        "operationId": "DeleteChatMessages",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteChatMessagesCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeleteChatMessagesResultDto"
                 }
               }
             }
@@ -1118,7 +1803,7 @@
           "Conversations"
         ],
         "summary": "End a poll",
-        "description": "Its creator or a group administrator; nobody votes any more. Returns the message.",
+        "description": "Its creator, or the group's Leader or a Deputy; nobody votes any more. Returns the message.",
         "operationId": "CloseChatPoll",
         "parameters": [
           {
@@ -1165,6 +1850,7 @@
           "Conversations"
         ],
         "summary": "Get the pinned messages of a conversation",
+        "description": "The latest pinned first, at most 50; not those from before the current user was added to a group that hides its history from new members.",
         "operationId": "GetPinnedChatMessages",
         "parameters": [
           {
@@ -1190,6 +1876,44 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Unpin every message of a conversation",
+        "description": "Who may pin may do it (see PinChatMessage; 403 otherwise); 409 once the group is dissolved. No system line; nothing pinned changes nothing.",
+        "operationId": "UnpinAllChatMessages",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
           },
           "400": {
             "description": "Bad Request"
@@ -1350,6 +2074,53 @@
         ]
       }
     },
+    "/api/Conversations/{id}/shared/counts": {
+      "get": {
+        "tags": [
+          "Conversations"
+        ],
+        "summary": "Count what was shared in a conversation",
+        "description": "From the same messages as GetSharedChatContent: media counts each image and video, files each file, links the messages with a web address in their text (approximate: a text with only \"https://\" counts, one with three addresses counts once).",
+        "operationId": "GetSharedChatContentCounts",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SharedChatContentCountsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/Conversations/messages/{messageId}": {
       "get": {
         "tags": [
@@ -1401,7 +2172,7 @@
           "Conversations"
         ],
         "summary": "Edit one of my messages",
-        "description": "Within 15 minutes of sending it (409 after).",
+        "description": "Within 15 minutes of sending it (409 after). The mentions are given again with the new text, as when sending (none when left out).",
         "operationId": "EditChatMessage",
         "parameters": [
           {
@@ -1457,7 +2228,8 @@
         "tags": [
           "Conversations"
         ],
-        "summary": "Recall one of my messages for everyone",
+        "summary": "Recall a message for everyone",
+        "description": "One's own messages; in a group, the Leader also recalls anyone's and a Deputy the Members' (403 otherwise). recalledById tells who did it.",
         "operationId": "RecallChatMessage",
         "parameters": [
           {
@@ -1644,6 +2416,7 @@
           "Conversations"
         ],
         "summary": "Pin a message",
+        "description": "Anyone in a direct conversation; in a group the Leader and Deputies, and Members while memberPermissions.pinMessages (403 otherwise). The same rule unpins.",
         "operationId": "PinChatMessage",
         "parameters": [
           {
@@ -1928,8 +2701,8 @@
         "tags": [
           "Conversations"
         ],
-        "summary": "Get a streaming address for a message's image or video",
-        "description": "A presigned storage URL valid for one hour, for <video> and <img> elements that cannot send the access token.",
+        "summary": "Get a storage address for a message's file",
+        "description": "A presigned storage URL valid for one hour that the browser reads directly: for an image or video, to stream in <video> and <img> elements that cannot send the access token; for any other file, a download the browser saves under the file's own name (Content-Disposition: attachment). Same visibility as the file; 404 otherwise.",
         "operationId": "GetChatAttachmentUrl",
         "parameters": [
           {
@@ -6427,6 +7200,79 @@
         ]
       }
     },
+    "/api/Profiles/me/privacy": {
+      "get": {
+        "tags": [
+          "Profiles"
+        ],
+        "summary": "Get my privacy settings",
+        "description": "Who sees my last seen (Everyone or Nobody; both ways, as in Telegram) and the auto-delete timer, in seconds, of the conversations I create (0: off).",
+        "operationId": "GetMyPrivacySettings",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacySettingsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "Profiles"
+        ],
+        "summary": "Update my privacy settings",
+        "description": "Saves both settings. defaultAutoDeleteSeconds must be 0 or one of the timers of a conversation's auto-delete (1â€“6 days, 1â€“3 weeks, 1â€“6 months of 30 days, 1 year). Changing lastSeenVisibility signals the people I share a conversation with (kind Messages, no conversation), so their lists are read again; the timer concerns only conversations created from now on.",
+        "operationId": "UpdateMyPrivacySettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMyPrivacySettingsCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "Bearer": [ ]
+          }
+        ]
+      }
+    },
     "/api/Profiles/{userId}": {
       "get": {
         "tags": [
@@ -7545,7 +8391,8 @@
           "contentType",
           "size",
           "width",
-          "height"
+          "height",
+          "preview"
         ],
         "type": "object",
         "properties": {
@@ -7579,6 +8426,12 @@
               "integer"
             ],
             "format": "int32"
+          },
+          "preview": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -7598,6 +8451,31 @@
           }
         }
       },
+      "ChatMentionDto": {
+        "required": [
+          "userId",
+          "offset",
+          "length"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "length": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "ChatMessageDto": {
         "required": [
           "id",
@@ -7608,6 +8486,7 @@
           "sentAt",
           "editedAt",
           "isRecalled",
+          "recalledById",
           "isForwarded",
           "pinnedAt",
           "pinnedById",
@@ -7616,7 +8495,11 @@
           "reactions",
           "systemEvent",
           "eventNames",
-          "poll"
+          "poll",
+          "mentions",
+          "clientMessageId",
+          "expiresAt",
+          "replyRemoved"
         ],
         "type": "object",
         "properties": {
@@ -7654,6 +8537,13 @@
           },
           "isRecalled": {
             "type": "boolean"
+          },
+          "recalledById": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           },
           "isForwarded": {
             "type": "boolean"
@@ -7719,6 +8609,29 @@
                 "$ref": "#/components/schemas/ChatPollDto"
               }
             ]
+          },
+          "mentions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatMentionDto"
+            }
+          },
+          "clientMessageId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "expiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "replyRemoved": {
+            "type": "boolean"
           }
         }
       },
@@ -7948,7 +8861,8 @@
           "senderId",
           "content",
           "isRecalled",
-          "attachmentKinds"
+          "attachmentKinds",
+          "isHidden"
         ],
         "type": "object",
         "properties": {
@@ -7974,6 +8888,9 @@
             "items": {
               "$ref": "#/components/schemas/PostFileKind"
             }
+          },
+          "isHidden": {
+            "type": "boolean"
           }
         }
       },
@@ -7985,6 +8902,16 @@
           "MemberLeft",
           "GroupRenamed",
           "MessagePinned",
+          "DeputyAppointed",
+          "DeputyDismissed",
+          "LeadershipTransferred",
+          "LeadershipTransferredAutomatically",
+          "GroupSettingsChanged",
+          "GroupDissolved",
+          "GroupPhotoChanged",
+          "GroupPhotoRemoved",
+          "HistoryVisibilityChanged",
+          "AutoDeleteChanged",
           null
         ]
       },
@@ -8150,10 +9077,19 @@
           "members",
           "lastMessage",
           "unreadCount",
+          "unreadReactionCount",
+          "unreadReactionMessageIds",
+          "unreadMentionCount",
+          "unreadMentionMessageIds",
           "lastReadMessageId",
           "lastMessageAt",
           "isMuted",
-          "isAdmin"
+          "myRole",
+          "memberPermissions",
+          "newMembersSeeHistory",
+          "photoUrl",
+          "dissolvedAt",
+          "autoDeleteSeconds"
         ],
         "type": "object",
         "properties": {
@@ -8190,6 +9126,28 @@
             "type": "integer",
             "format": "int32"
           },
+          "unreadReactionCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unreadReactionMessageIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "unreadMentionCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unreadMentionMessageIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
           "lastReadMessageId": {
             "type": "integer",
             "format": "int32"
@@ -8204,8 +9162,31 @@
           "isMuted": {
             "type": "boolean"
           },
-          "isAdmin": {
+          "myRole": {
+            "$ref": "#/components/schemas/ConversationRole"
+          },
+          "memberPermissions": {
+            "$ref": "#/components/schemas/GroupMemberPermissionsDto"
+          },
+          "newMembersSeeHistory": {
             "type": "boolean"
+          },
+          "photoUrl": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "dissolvedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "autoDeleteSeconds": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -8216,8 +9197,10 @@
           "avatarUrl",
           "isActive",
           "lastReadMessageId",
-          "isAdmin",
-          "lastActiveAt"
+          "role",
+          "lastActiveAt",
+          "onlineUntil",
+          "lastSeenApprox"
         ],
         "type": "object",
         "properties": {
@@ -8241,8 +9224,8 @@
             "type": "integer",
             "format": "int32"
           },
-          "isAdmin": {
-            "type": "boolean"
+          "role": {
+            "$ref": "#/components/schemas/ConversationRole"
           },
           "lastActiveAt": {
             "type": [
@@ -8250,6 +9233,23 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "onlineUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "lastSeenApprox": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LastSeenApprox"
+              }
+            ]
           }
         }
       },
@@ -8273,6 +9273,13 @@
             ]
           }
         }
+      },
+      "ConversationRole": {
+        "enum": [
+          "Member",
+          "Deputy",
+          "Leader"
+        ]
       },
       "CreateChatPollCommand": {
         "required": [
@@ -8671,6 +9678,56 @@
           }
         }
       },
+      "DeleteChatMessagesCommand": {
+        "required": [
+          "messageIds",
+          "forEveryone"
+        ],
+        "type": "object",
+        "properties": {
+          "messageIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "forEveryone": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DeleteChatMessagesResultDto": {
+        "required": [
+          "recalled",
+          "hidden",
+          "refused"
+        ],
+        "type": "object",
+        "properties": {
+          "recalled": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "hidden": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "refused": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        }
+      },
       "DeletedPostComment": {
         "required": [
           "tombstoned",
@@ -9026,12 +10083,19 @@
       },
       "EditChatMessageCommand": {
         "required": [
-          "content"
+          "content",
+          "mentions"
         ],
         "type": "object",
         "properties": {
           "content": {
             "type": "string"
+          },
+          "mentions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatMentionDto"
+            }
           }
         }
       },
@@ -9101,6 +10165,37 @@
           }
         }
       },
+      "ForwardChatMessagesCommand": {
+        "required": [
+          "messageIds",
+          "conversationIds",
+          "userIds"
+        ],
+        "type": "object",
+        "properties": {
+          "messageIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "conversationIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          "userIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        }
+      },
       "Gender": {
         "enum": [
           "Male",
@@ -9132,6 +10227,64 @@
           "total": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "GroupMemberPermissionsDto": {
+        "required": [
+          "sendMessages",
+          "sendPhotos",
+          "sendVideos",
+          "sendFiles",
+          "sendLinks",
+          "sendPolls",
+          "sendReactions",
+          "addMembers",
+          "pinMessages",
+          "changeInfo"
+        ],
+        "type": "object",
+        "properties": {
+          "sendMessages": {
+            "type": "boolean"
+          },
+          "sendPhotos": {
+            "type": "boolean"
+          },
+          "sendVideos": {
+            "type": "boolean"
+          },
+          "sendFiles": {
+            "type": "boolean"
+          },
+          "sendLinks": {
+            "type": "boolean"
+          },
+          "sendPolls": {
+            "type": "boolean"
+          },
+          "sendReactions": {
+            "type": "boolean"
+          },
+          "addMembers": {
+            "type": "boolean"
+          },
+          "pinMessages": {
+            "type": "boolean"
+          },
+          "changeInfo": {
+            "type": "boolean"
+          }
+        }
+      },
+      "GroupPhotoDto": {
+        "required": [
+          "photoUrl"
+        ],
+        "type": "object",
+        "properties": {
+          "photoUrl": {
+            "type": "string"
           }
         }
       },
@@ -9233,6 +10386,33 @@
           "Revoked"
         ]
       },
+      "LastSeenApprox": {
+        "enum": [
+          "Recently",
+          "WithinWeek",
+          "WithinMonth",
+          "LongAgo",
+          null
+        ]
+      },
+      "LastSeenVisibility": {
+        "enum": [
+          "Everyone",
+          "Nobody"
+        ]
+      },
+      "LeaveConversationCommand": {
+        "type": "object",
+        "properties": {
+          "newLeaderId": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "LoginCommand": {
         "required": [
           "userName",
@@ -9256,6 +10436,36 @@
         "properties": {
           "refreshToken": {
             "type": "string"
+          }
+        }
+      },
+      "MarkMentionsSeenCommand": {
+        "required": [
+          "messageIds"
+        ],
+        "type": "object",
+        "properties": {
+          "messageIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        }
+      },
+      "MarkReactionsSeenCommand": {
+        "required": [
+          "messageIds"
+        ],
+        "type": "object",
+        "properties": {
+          "messageIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            }
           }
         }
       },
@@ -10929,6 +12139,22 @@
           }
         }
       },
+      "PrivacySettingsDto": {
+        "required": [
+          "lastSeenVisibility",
+          "defaultAutoDeleteSeconds"
+        ],
+        "type": "object",
+        "properties": {
+          "lastSeenVisibility": {
+            "$ref": "#/components/schemas/LastSeenVisibility"
+          },
+          "defaultAutoDeleteSeconds": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "ProblemDetails": {
         "type": "object",
         "properties": {
@@ -11346,7 +12572,8 @@
       "SendChatMessageCommand": {
         "required": [
           "content",
-          "attachmentIds"
+          "attachmentIds",
+          "mentions"
         ],
         "type": "object",
         "properties": {
@@ -11366,6 +12593,42 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          "clientMessageId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "mentions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatMentionDto"
+            }
+          }
+        }
+      },
+      "SetConversationAutoDeleteCommand": {
+        "required": [
+          "seconds"
+        ],
+        "type": "object",
+        "properties": {
+          "seconds": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "SetConversationMemberRoleCommand": {
+        "required": [
+          "role"
+        ],
+        "type": "object",
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/ConversationRole"
           }
         }
       },
@@ -11399,6 +12662,28 @@
         "properties": {
           "disabled": {
             "type": "boolean"
+          }
+        }
+      },
+      "SharedChatContentCountsDto": {
+        "required": [
+          "media",
+          "files",
+          "links"
+        ],
+        "type": "object",
+        "properties": {
+          "media": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "files": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "links": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -11691,6 +12976,18 @@
           }
         }
       },
+      "TransferGroupLeadershipCommand": {
+        "required": [
+          "userId"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "UpdateDepartmentCommand": {
         "required": [
           "code",
@@ -11795,6 +13092,17 @@
           }
         }
       },
+      "UpdateGroupHistoryVisibilityCommand": {
+        "required": [
+          "newMembersSeeHistory"
+        ],
+        "type": "object",
+        "properties": {
+          "newMembersSeeHistory": {
+            "type": "boolean"
+          }
+        }
+      },
       "UpdateMeetingKindCommand": {
         "required": [
           "name",
@@ -11814,6 +13122,22 @@
           },
           "isActive": {
             "type": "boolean"
+          }
+        }
+      },
+      "UpdateMyPrivacySettingsCommand": {
+        "required": [
+          "lastSeenVisibility",
+          "defaultAutoDeleteSeconds"
+        ],
+        "type": "object",
+        "properties": {
+          "lastSeenVisibility": {
+            "$ref": "#/components/schemas/LastSeenVisibility"
+          },
+          "defaultAutoDeleteSeconds": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },

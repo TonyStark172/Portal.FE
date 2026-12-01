@@ -30,12 +30,14 @@ export const pollVoterCount = (message: ChatMessageDto) => new Set(message.poll?
  * first voters' faces), the reader's choice ticked. Pressing an option votes or takes the vote back (one option moves the
  * vote, several toggle); an option can be added while it is open and allowed; "See votes" lists who chose what.
  */
-export function PollCard({ message, members, myId, now, onVote, onAddOption, onShowVotes }: {
+export function PollCard({ message, members, myId, now, readOnly = false, onVote, onAddOption, onShowVotes }: {
   message: ChatMessageDto;
   members: ConversationMemberDto[];
   myId: number | undefined;
   /** The clock (ms) its deadline is measured by: it counts down and ends with it. */
   now: number;
+  /** In a dissolved group: the votes are shown as they stand, nobody can vote or add an option any more. */
+  readOnly?: boolean;
   onVote: (message: ChatMessageDto, optionIds: number[]) => Promise<unknown>;
   onAddOption: (message: ChatMessageDto, text: string) => Promise<unknown>;
   onShowVotes: (message: ChatMessageDto) => void;
@@ -51,7 +53,7 @@ export function PollCard({ message, members, myId, now, onVote, onAddOption, onS
   const endedAt = poll.closedAt ?? poll.endsAt;
   const mine = poll.options.filter((o) => myId !== undefined && o.voterIds.includes(myId)).map((o) => o.id);
   const voters = pollVoterCount(message);
-  const canAdd = !closed && (poll.allowsNewOptions || message.senderId === myId) && poll.options.length < MAX_POLL_OPTIONS;
+  const canAdd = !closed && !readOnly && (poll.allowsNewOptions || message.senderId === myId) && poll.options.length < MAX_POLL_OPTIONS;
 
   async function choose(optionId: number) {
     const picked = mine.includes(optionId);
@@ -123,7 +125,7 @@ export function PollCard({ message, members, myId, now, onVote, onAddOption, onS
                 role={multiple ? "checkbox" : "radio"}
                 aria-checked={picked}
                 aria-label={`${option.text}: ${t("messages.poll.voteCount").replace("{count}", String(count))}`}
-                disabled={closed || busy}
+                disabled={closed || readOnly || busy}
                 onClick={() => void choose(option.id)}
                 className="relative flex w-full items-center gap-2 overflow-hidden rounded-xl border border-separator px-2.5 py-2 text-left text-sm outline-none enabled:hover:bg-default focus-visible:ring-2 focus-visible:ring-focus disabled:cursor-default"
               >
