@@ -1,35 +1,41 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Alert, Button, Modal, Skeleton, Tabs, toast } from "@heroui/react";
 import { Comment, Globe, PlayFill } from "@gravity-ui/icons";
 import { FileFormatIcon, formatFileSize } from "@/features/posts/components/AttachmentList";
 import { useLoadMore } from "@/features/posts/hooks/useLoadMore";
-import type {
-  ChatAttachmentDto,
-  ConversationDto,
-  SharedChatContentKind,
-  SharedChatItemDto,
-  SharedChatItemPage,
+import { useAppDispatch } from "@/core/hooks";
+import {
+  useGetSharedChatContentCountsQuery,
+  type ChatAttachmentDto,
+  type ConversationDto,
+  type SharedChatContentKind,
+  type SharedChatItemDto,
+  type SharedChatItemPage,
 } from "@/shared/api/generated/portalApi";
 import { useLocale } from "@/shared/i18n";
 import { useHubSignal } from "@/shared/realtime/hub";
-import { ImagePreviewModal } from "@/shared/ui/ImagePreviewModal";
 import { skipToken } from "@reduxjs/toolkit/query";
-import { chatAttachmentPath, useGetChatMediaUrlQuery, useGetSharedChatContentPagesInfiniteQuery } from "../api";
-import { useChatImage, useSeen } from "../hooks/useChatImage";
+import { messagesApi, useGetChatMediaUrlQuery, useGetSharedChatContentPagesInfiniteQuery } from "../api";
+import { useSeen } from "../hooks/useChatImage";
+import { useScrollAnchor } from "../hooks/useScrollAnchor";
+import { applyLatestSharedPage, filledSharedTabs, SHARED_TABS, sharedCount, type SharedTab } from "../lib/sharedPages";
 import { listTime } from "../lib/messageTime";
 import { memberName } from "../lib/messageText";
-import { useChatThumbnail, useDownloadChatAttachment } from "./ChatAttachments";
+import { useChatThumbnail, useDownloadChatAttachment } from "../hooks/useChatMedia";
+import { ChatThumbnailImage } from "./ChatAttachments";
 import { PanelFrame } from "./ConversationSidePanels";
+import { MediaGalleryProvider, mediaKey, useGalleryThumbnail, useMediaGallery, type MediaItem } from "./MediaGallery";
 
-export type SharedTab = "media" | "files" | "links";
+export type { SharedTab };
 
-const TABS: { id: SharedTab; kind: SharedChatContentKind; label: string; empty: string }[] = [
-  { id: "media", kind: "Media", label: "messages.sharedMedia", empty: "messages.noSharedMedia" },
-  { id: "files", kind: "Files", label: "messages.sharedFiles", empty: "messages.noSharedFiles" },
-  { id: "links", kind: "Links", label: "messages.sharedLinks", empty: "messages.noSharedLinks" },
-];
+const KINDS: Record<SharedTab, { kind: SharedChatContentKind; label: string; empty: string }> = {
+  media: { kind: "Media", label: "messages.sharedMedia", empty: "messages.noSharedMedia" },
+  files: { kind: "Files", label: "messages.sharedFiles", empty: "messages.noSharedFiles" },
+  links: { kind: "Links", label: "messages.sharedLinks", empty: "messages.noSharedLinks" },
+};
+const TABS = SHARED_TABS.map((id) => ({ id, ...KINDS[id] }));
 
 /** The items of the pages read so far, each once (a page read again may overlap the next). */
 function distinctItems(pages: SharedChatItemPage[] | undefined): SharedChatItemDto[] {
@@ -56,6 +62,11 @@ function siteOf(url: string): string {
 /**
  * What was shared in a conversation, as on Messenger: photos and videos in a grid, files and links in lists, newest
  * first and more on the way down; each one can be shown where it was sent in the conversation.
+ *
+ * As on Telegram each tab says how many it holds ("Ảnh/video 12"), and a kind with none has no tab: the panel shows the
+ * first tab that has something when the one asked for has nothing (and tells `onTab`). The counts are read with the
+ * conversation's details, so a message that comes changes them. While they are on their way, and when nothing was
+ * shared at all, the three tabs are shown as they were before there were counts.
  */
 export function SharedContentPanel({ conversation, myId, tab, onTab, onJumpTo, onBack, onClose }: {
   conversation: ConversationDto;
@@ -66,21 +77,36 @@ export function SharedContentPanel({ conversation, myId, tab, onTab, onJumpTo, o
   onBack: () => void;
   onClose: () => void;
 }) {
-  const { t } = useLocale();
+  const { t, locale } = useLocale();
+  const { currentData: counts } = useGetSharedChatContentCountsQuery({ id: conversation.id });
+  const filled = filledSharedTabs(counts);
+  const numbered = counts && filled && filled.length > 0 ? counts : null;
+  const shown = numbered ? TABS.filter((item) => sharedCount(numbered, item.id) > 0) : TABS;
+  const current = shown.some((item) => item.id === tab) ? tab : shown[0].id;
+  useEffect(() => {
+    if (current !== tab) onTab(current);
+  }, [current, tab, onTab]);
+
   return (
     <PanelFrame title={t("messages.sharedTitle")} onBack={onBack} onClose={onClose} bodyClassName="flex flex-col">
-      <Tabs selectedKey={tab} onSelectionChange={(key) => onTab(key as SharedTab)} className="flex min-h-0 flex-1 flex-col">
+      <Tabs selectedKey={current} onSelectionChange={(key) => onTab(key as SharedTab)} className="flex min-h-0 flex-1 flex-col">
         <Tabs.ListContainer className="px-3 pt-3">
           <Tabs.List aria-label={t("messages.sharedTitle")} className="w-full">
-            {TABS.map((item) => (
+            {shown.map((item) => (
               <Tabs.Tab key={item.id} id={item.id} className="flex-1">
                 {t(item.label)}
+                {numbered && (
+                  <>
+                    {" "}
+                    <span className="tabular-nums opacity-70">{sharedCount(numbered, item.id).toLocaleString(locale)}</span>
+                  </>
+                )}
                 <Tabs.Indicator />
               </Tabs.Tab>
             ))}
           </Tabs.List>
         </Tabs.ListContainer>
-        {TABS.map((item) => (
+        {shown.map((item) => (
           <Tabs.Panel key={item.id} id={item.id} className="min-h-0 flex-1 overflow-y-auto scrollbar p-3">
             <SharedList conversation={conversation} myId={myId} kind={item.kind} empty={t(item.empty)} onJumpTo={onJumpTo} />
           </Tabs.Panel>
@@ -98,20 +124,72 @@ function SharedList({ conversation, myId, kind, empty, onJumpTo }: {
   onJumpTo: (messageId: number) => void;
 }) {
   const { t, locale } = useLocale();
-  // Read afresh each time the tab is opened.
+  const dispatch = useAppDispatch();
+  const conversationId = conversation.id;
+  // What was read stays for a while after the panel closes (see the endpoint): opened again, it is shown at once.
   const { currentData, isError, refetch, hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } =
-    useGetSharedChatContentPagesInfiniteQuery({ conversationId: conversation.id, kind }, { refetchOnMountOrArgChange: true });
-  // A message came or changed while it is open: read again, unless the reader has gone further down the list (reading
-  // again starts from the first page, which would take what they are looking at away).
-  const pagesLoaded = currentData?.pages.length ?? 0;
+    useGetSharedChatContentPagesInfiniteQuery({ conversationId, kind });
+  /**
+   * Reads the first page as it is now and puts what is new on top of the list (what was deleted or edited away within
+   * its reach goes), keeping the pages read further down and, through the anchor below, the reader's place in them.
+   */
+  const readLatest = useCallback(async () => {
+    const request = dispatch(messagesApi.endpoints.readLatestSharedChatContent.initiate({ conversationId, kind }, { forceRefetch: true }));
+    try {
+      const latest = await request.unwrap();
+      dispatch(messagesApi.util.updateQueryData("getSharedChatContentPages", { conversationId, kind }, (data) => void applyLatestSharedPage(data, latest)));
+    } catch {
+      // Only a refresh: the next message, or opening the list again, tries again.
+    } finally {
+      request.unsubscribe();
+    }
+  }, [dispatch, conversationId, kind]);
+  // Shown from what was kept: brought up to date behind it.
+  const [openedFromCache] = useState(currentData !== undefined);
+  useEffect(() => {
+    if (openedFromCache) void readLatest();
+  }, [openedFromCache, readLatest]);
+  // A message came or changed while it is open, or signals may have been missed. When many changed or went at once
+  // (auto-deleted, deleted together), anywhere in what was read, every page read is read again.
   useHubSignal((signal) => {
-    if (signal.kind === "Messages" && signal.conversationId === conversation.id && signal.messageId != null && pagesLoaded <= 1) void refetch();
+    if (signal.kind === "Messages" && signal.conversationId === conversationId && signal.many) return void refetch();
+    if ((signal.kind === "Messages" && signal.conversationId === conversationId && signal.messageId != null) || signal.kind === "Resync") void readLatest();
   });
+  // The reader's place is kept while items come on top of what they look at (useScrollAnchor; its rows are the items,
+  // marked with their message). At the top of the list nothing is held, so what comes is seen: for this list read
+  // downwards the start of the scrolling, which `stickToBottom` means, is its top.
+  const list = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    scroller.current = list.current?.closest<HTMLElement>('[data-slot="tabs-panel"]') ?? null;
+  }, []);
   const sentinel = useLoadMore({ hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage, rootMargin: "200px" });
   const items = useMemo(() => distinctItems(currentData?.pages), [currentData]);
+  // The photos read so far, oldest first, for the viewer to go through.
+  const gallery = useMemo<MediaItem[]>(
+    () =>
+      kind !== "Media"
+        ? []
+        : items
+            .filter((item) => item.attachment?.kind === "Image")
+            .map((item) => ({
+              key: mediaKey(item.messageId, item.attachment!.id),
+              attachment: item.attachment!,
+              messageId: item.messageId,
+              senderName: memberName(item.senderId, conversation.members, myId, t),
+              sentAt: item.sentAt,
+            }))
+            .reverse(),
+    [items, kind, conversation.members, myId, t],
+  );
 
+  useScrollAnchor(scroller, list, { stickToBottom: true }, [items]);
+
+  const byline = (item: SharedChatItemDto) =>
+    `${memberName(item.senderId, conversation.members, myId, t)} · ${listTime(item.sentAt, locale)}`;
+  let body: ReactNode;
   if (!currentData) {
-    return isError ? (
+    body = isError ? (
       <Alert status="danger">
         <Alert.Indicator />
         <Alert.Content>
@@ -122,51 +200,52 @@ function SharedList({ conversation, myId, kind, empty, onJumpTo }: {
     ) : (
       <SharedSkeleton kind={kind} count={kind === "Media" ? 9 : 6} label={t("messages.sharedLoading")} />
     );
-  }
-  if (items.length === 0) return <p className="p-4 text-center text-sm text-muted">{empty}</p>;
-
-  const byline = (item: SharedChatItemDto) =>
-    `${memberName(item.senderId, conversation.members, myId, t)} · ${listTime(item.sentAt, locale)}`;
-
-  return (
-    <>
-      {kind === "Media" ? (
-        <ul className="grid grid-cols-3 gap-1">
-          {items.map((item) => (
-            <li key={`${item.messageId}:${item.attachment!.id}`}>
-              {item.attachment!.kind === "Video" ? (
-                <VideoTile attachment={item.attachment!} onShowInChat={() => onJumpTo(item.messageId)} />
+  } else if (items.length === 0) {
+    body = <p className="p-4 text-center text-sm text-muted">{empty}</p>;
+  } else {
+    body = (
+      <>
+        {kind === "Media" ? (
+          <MediaGalleryProvider items={gallery} onGoToMessage={onJumpTo}>
+            <ul className="grid grid-cols-3 gap-1">
+              {items.map((item) => (
+                <li key={`${item.messageId}:${item.attachment!.id}`} data-message-id={item.messageId}>
+                  {item.attachment!.kind === "Video" ? (
+                    <VideoTile attachment={item.attachment!} onShowInChat={() => onJumpTo(item.messageId)} />
+                  ) : (
+                    <ImageTile attachment={item.attachment!} messageId={item.messageId} onShowInChat={() => onJumpTo(item.messageId)} />
+                  )}
+                </li>
+              ))}
+            </ul>
+          </MediaGalleryProvider>
+        ) : (
+          <ul className="flex flex-col gap-0.5">
+            {items.map((item) =>
+              kind === "Files" ? (
+                <FileRow key={`${item.messageId}:${item.attachment!.id}`} messageId={item.messageId} attachment={item.attachment!} byline={byline(item)} onShowInChat={() => onJumpTo(item.messageId)} />
               ) : (
-                <ImageTile attachment={item.attachment!} onShowInChat={() => onJumpTo(item.messageId)} />
-              )}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <ul className="flex flex-col gap-0.5">
-          {items.map((item) =>
-            kind === "Files" ? (
-              <FileRow key={`${item.messageId}:${item.attachment!.id}`} attachment={item.attachment!} byline={byline(item)} onShowInChat={() => onJumpTo(item.messageId)} />
-            ) : (
-              <LinkRow key={`${item.messageId}:${item.url}`} url={item.url!} byline={byline(item)} onShowInChat={() => onJumpTo(item.messageId)} />
-            ),
-          )}
-        </ul>
-      )}
-      {/* While more remain the list ends in placeholders; reaching them reads the next page. */}
-      {hasNextPage && !isFetchNextPageError && (
-        <div ref={sentinel} className="pt-1">
-          <SharedSkeleton kind={kind} count={3} label={t("messages.sharedLoading")} />
-        </div>
-      )}
-      {isFetchNextPageError && !isFetchingNextPage && (
-        <div className="flex items-center justify-center gap-3 py-2 text-sm text-muted">
-          {t("messages.sharedLoadError")}
-          <Button size="sm" variant="secondary" onPress={() => void fetchNextPage()}>{t("common.retry")}</Button>
-        </div>
-      )}
-    </>
-  );
+                <LinkRow key={`${item.messageId}:${item.url}`} messageId={item.messageId} url={item.url!} byline={byline(item)} onShowInChat={() => onJumpTo(item.messageId)} />
+              ),
+            )}
+          </ul>
+        )}
+        {/* While more remain the list ends in placeholders; reaching them reads the next page. */}
+        {hasNextPage && !isFetchNextPageError && (
+          <div ref={sentinel} className="pt-1">
+            <SharedSkeleton kind={kind} count={3} label={t("messages.sharedLoading")} />
+          </div>
+        )}
+        {isFetchNextPageError && !isFetchingNextPage && (
+          <div className="flex items-center justify-center gap-3 py-2 text-sm text-muted">
+            {t("messages.sharedLoadError")}
+            <Button size="sm" variant="secondary" onPress={() => void fetchNextPage()}>{t("common.retry")}</Button>
+          </div>
+        )}
+      </>
+    );
+  }
+  return <div ref={list}>{body}</div>;
 }
 
 /** What stands in for the tiles or rows on their way: the same shapes, so nothing jumps when they come. */
@@ -207,38 +286,36 @@ function TileShowInChat({ onPress }: { onPress: () => void }) {
 }
 
 /**
- * An image of the grid: its smaller copy, downloaded once the tile comes near the screen, over a placeholder; the image
- * itself only when it is opened.
+ * An image of the grid: its smaller copy, downloaded while the tile is near the screen (those on it first), over its
+ * blurred tiny copy or a placeholder; pressing it opens the viewer on the photos of the list.
  */
-function ImageTile({ attachment, onShowInChat }: { attachment: ChatAttachmentDto; onShowInChat: () => void }) {
+function ImageTile({ attachment, messageId, onShowInChat }: { attachment: ChatAttachmentDto; messageId: number; onShowInChat: () => void }) {
   const { t } = useLocale();
-  const [ref, seen] = useSeen<HTMLDivElement>();
-  const thumbnail = useChatThumbnail(attachment, seen);
-  const [shown, setShown] = useState(false);
-  const [isOpen, setOpen] = useState(false);
-  const original = useChatImage(chatAttachmentPath(attachment.id), isOpen);
+  const gallery = useMediaGallery();
+  const key = mediaKey(messageId, attachment.id);
+  const [seenRef, , level] = useSeen<HTMLDivElement>();
+  const thumbnail = useChatThumbnail(attachment, level);
+  const galleryRef = useGalleryThumbnail(key);
+  // The tile (rounded) is what the image shrinks back into.
+  const ref = useCallback((element: HTMLDivElement | null) => {
+    seenRef(element);
+    const forget = galleryRef(element);
+    return () => {
+      seenRef(null);
+      forget?.();
+    };
+  }, [seenRef, galleryRef]);
   return (
     <div ref={ref} className="group relative aspect-square overflow-hidden rounded-lg bg-default">
-      {!shown && <Skeleton aria-hidden className="absolute inset-0 rounded-none" />}
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={(event) => gallery?.open(key, event.currentTarget, { key, attachment, messageId })}
         aria-label={t("messages.openImage").replace("{name}", attachment.fileName)}
         className="relative flex size-full items-center justify-center outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
       >
-        {thumbnail && (
-          // eslint-disable-next-line @next/next/no-img-element -- an object URL of an authenticated download
-          <img
-            src={thumbnail}
-            alt=""
-            decoding="async"
-            onLoad={() => setShown(true)}
-            className={`size-full object-cover transition-opacity duration-200 motion-reduce:transition-none ${shown ? "opacity-100" : "opacity-0"}`}
-          />
-        )}
+        <ChatThumbnailImage src={thumbnail} preview={attachment.preview} alt="" className="size-full object-cover" />
       </button>
       <TileShowInChat onPress={onShowInChat} />
-      <ImagePreviewModal src={original ?? thumbnail} alt={attachment.fileName} label={attachment.fileName} isOpen={isOpen} onOpenChange={setOpen} />
     </div>
   );
 }
@@ -287,11 +364,11 @@ function ShowInChatButton({ onPress }: { onPress: () => void }) {
   );
 }
 
-function FileRow({ attachment, byline, onShowInChat }: { attachment: ChatAttachmentDto; byline: string; onShowInChat: () => void }) {
+function FileRow({ messageId, attachment, byline, onShowInChat }: { messageId: number; attachment: ChatAttachmentDto; byline: string; onShowInChat: () => void }) {
   const { t } = useLocale();
   const download = useDownloadChatAttachment();
   return (
-    <li className="flex items-center gap-1 rounded-xl p-1.5 hover:bg-default">
+    <li data-message-id={messageId} className="flex items-center gap-1 rounded-xl p-1.5 hover:bg-default">
       <button
         type="button"
         onClick={() => download(attachment).catch(() => toast.danger(t("common.genericError")))}
@@ -308,9 +385,9 @@ function FileRow({ attachment, byline, onShowInChat }: { attachment: ChatAttachm
   );
 }
 
-function LinkRow({ url, byline, onShowInChat }: { url: string; byline: string; onShowInChat: () => void }) {
+function LinkRow({ messageId, url, byline, onShowInChat }: { messageId: number; url: string; byline: string; onShowInChat: () => void }) {
   return (
-    <li className="flex items-center gap-1 rounded-xl p-1.5 hover:bg-default">
+    <li data-message-id={messageId} className="flex items-center gap-1 rounded-xl p-1.5 hover:bg-default">
       <a
         href={url}
         target="_blank"

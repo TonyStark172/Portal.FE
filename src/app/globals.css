@@ -1005,3 +1005,123 @@ a.occasion-line { display: inline-flex; font-size: inherit; line-height: inherit
 }
 /* A message a jump took the reader to (a reply's quote, a pin, a search result): lit up for a moment. */
 .message-highlight { border-radius: 0.75rem; background: color-mix(in oklab, var(--warning) 18%, transparent); transition: background-color 0.4s; }
+/* The thread's corner buttons (the way down, the heart), as on Telegram: always there, faded in and out. They stand
+   0.5rem above the box to write in (--composer-height, measured), each a slot (3rem button + 0.625rem gap) higher for
+   every one shown below it (--corner-slot), and slide to their place as those come and go or the box grows. A hidden
+   one goes invisible (so out of the tab order) once it has faded. Less motion: they still fade, but do not slide. */
+.chat-corner {
+  --corner-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  transform: translateY(calc(-1 * (var(--composer-height, 0px) + 0.5rem + var(--corner-slot, 0) * 3.625rem)));
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 200ms var(--corner-ease), transform 200ms var(--corner-ease), visibility 0s linear 200ms;
+}
+.chat-corner[data-visible] {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: opacity 200ms var(--corner-ease), transform 200ms var(--corner-ease), visibility 0s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-corner { transition: opacity 200ms var(--corner-ease), visibility 0s linear 200ms; }
+  .chat-corner[data-visible] { transition: opacity 200ms var(--corner-ease), visibility 0s; }
+}
+/* The reactions of a message, new to the reader, as they first see them: each chip grows and settles once. */
+@keyframes reaction-pop {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.22); }
+  65% { transform: scale(0.94); }
+  100% { transform: scale(1); }
+}
+.reaction-pop { animation: reaction-pop 0.5s cubic-bezier(0.3, 0.7, 0.4, 1.2) both; }
+@media (prefers-reduced-motion: reduce) { .reaction-pop { animation: none; } }
+/* A reaction the reader chose, flying to its chip (see reactionFlight.ts), and the burst around the chip as it lands. */
+.reaction-flight { display: block; will-change: transform; }
+.reaction-burst { width: 0; height: 0; }
+.reaction-burst-ring { position: absolute; border-radius: 9999px; border: 2px solid var(--accent); }
+.reaction-burst-dot { position: absolute; left: 0; top: 0; width: 5px; height: 5px; border-radius: 9999px; background: var(--accent); }
+/* The reader's own chip as it becomes theirs: its fill grows from the middle. */
+@keyframes reaction-fill-in { from { transform: scale(0); } to { transform: scale(1); } }
+.reaction-fill-in { animation: reaction-fill-in 0.2s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .reaction-fill-in { animation: none; } }
+/* A message's menu (right click, long touch): the reactions' strip over the actions, each its own floating surface. */
+.message-menu[data-entering] { animation: heroui-overlay-enter-90 150ms var(--ease-smooth); }
+.message-menu[data-exiting] { animation: heroui-overlay-exit 100ms var(--ease-smooth); pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .message-menu[data-entering], .message-menu[data-exiting] { animation: none; } }
+/* The strip's own scrollbar is not drawn: it scrolls by wheel, touch and the arrow keys. */
+.reaction-strip { scrollbar-width: none; }
+.reaction-strip::-webkit-scrollbar { display: none; }
+/*
+ * Chat bubbles, after Telegram Web's: a run of messages from one person is one group. The outer side's corners are
+ * large; on the sender's side the corners between bubbles of a group are small, the first's top one large; the last
+ * has a tail at its foot on that side (that corner square), in the bubble's own colour. A bubble without a background
+ * (images alone) keeps the corners but no tail. The corners are variables, so what sits at a bubble's edge (an image at
+ * its top) rounds with it.
+ */
+.bubble {
+  --bubble-big: 15px;
+  --bubble-small: 5px;
+  border-radius: var(--r-tl) var(--r-tr) var(--r-br) var(--r-bl);
+}
+.bubble[data-side="in"] { --r-tl: var(--bubble-small); --r-tr: var(--bubble-big); --r-br: var(--bubble-big); --r-bl: var(--bubble-small); }
+.bubble[data-side="in"][data-first] { --r-tl: var(--bubble-big); }
+.bubble[data-side="in"][data-last] { --r-bl: var(--bubble-big); }
+.bubble[data-side="in"][data-tail] { --r-bl: 0px; }
+.bubble[data-side="out"] { --r-tl: var(--bubble-big); --r-tr: var(--bubble-small); --r-br: var(--bubble-small); --r-bl: var(--bubble-big); }
+.bubble[data-side="out"][data-first] { --r-tr: var(--bubble-big); }
+.bubble[data-side="out"][data-last] { --r-br: var(--bubble-big); }
+.bubble[data-side="out"][data-tail] { --r-br: 0px; }
+/* With a background: the reader's own in the accent, the others' in the neutral tone; a soft shadow under it and its tail. */
+.bubble[data-fill] {
+  background-color: var(--bubble-bg);
+  color: var(--bubble-fg);
+  filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.13));
+}
+.bubble[data-fill][data-side="in"] {
+  --bubble-bg: var(--default);
+  --bubble-fg: var(--foreground);
+  /* The bubble's own accent (a link, "forwarded"); the reader's bubble is the accent, so there it is its text's colour. */
+  --bubble-accent: var(--accent-text, var(--accent));
+  --bubble-meta: var(--muted);
+}
+.bubble[data-fill][data-side="out"] {
+  --bubble-bg: var(--accent);
+  --bubble-fg: var(--accent-foreground);
+  --bubble-accent: var(--accent-foreground);
+  --bubble-meta: color-mix(in oklab, var(--accent-foreground) 72%, transparent);
+}
+[data-theme="dark"] .bubble[data-fill] { filter: drop-shadow(0 1px 1px rgb(0 0 0 / 0.35)); }
+.bubble[data-fill] a { color: var(--bubble-accent); }
+/* Telegram's tail (11×20), its shape cut from a box of the bubble's colour; mirrored on the reader's side. */
+.bubble-tail {
+  position: absolute;
+  bottom: 0;
+  width: 11px;
+  height: 20px;
+  pointer-events: none;
+  background-color: var(--bubble-bg);
+  clip-path: path("M3 19h6V2c-.193 2.84-.876 5.767-2.05 8.782-.904 2.325-2.446 4.485-4.625 6.48A1 1 0 0 0 3 19z");
+}
+.bubble:not([data-tail]) > .bubble-tail { display: none; }
+.bubble[data-side="in"] > .bubble-tail { left: -8.4px; transform: translateY(1px); }
+.bubble[data-side="out"] > .bubble-tail { right: -8.4px; transform: translateY(1px) scaleX(-1); }
+/* What lies at a bubble's top or foot (an image, a video) is cut to its corners. */
+.bubble-media-top { border-top-left-radius: var(--r-tl); border-top-right-radius: var(--r-tr); }
+.bubble-media-bottom { border-bottom-left-radius: var(--r-bl); border-bottom-right-radius: var(--r-br); }
+/* The time at the foot of a bubble's text: drawn at the bubble's corner, with an unseen copy of it ending the text,
+   which keeps it room on the text's last line, or on a line of its own when that line is full. */
+.bubble-meta-spacer { display: inline-flex; vertical-align: baseline; visibility: hidden; user-select: none; pointer-events: none; }
+/* The time over an image or beside a large emoji: white on a dark, see-through pill. */
+.bubble-time-pill { background: rgb(0 0 0 / 0.38); color: #fff; }
+/* Beside a large emoji, on the dark page: a light pill, which the dark one would not stand out from. */
+[data-theme="dark"] .bubble-time-pill[data-on-page] { background: rgb(255 255 255 / 0.16); }
+/* The colour of a person's name in a group: seven that read on the others' bubble in either theme. */
+:root {
+  --peer-0: #cc5049; --peer-1: #d67722; --peer-2: #955cdb; --peer-3: #3f9c25;
+  --peer-4: #2b93ad; --peer-5: #368ad1; --peer-6: #c7508b;
+}
+[data-theme="dark"] {
+  --peer-0: #ff8e86; --peer-1: #ffa357; --peer-2: #b18fff; --peer-3: #7ad36a;
+  --peer-4: #4fd1e6; --peer-5: #6cb6ff; --peer-6: #ff82c2;
+}

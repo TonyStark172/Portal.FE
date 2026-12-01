@@ -4,10 +4,13 @@ import { useGetUnreadConversationCountQuery } from "@/shared/api/generated/porta
 import { useLocale } from "@/shared/i18n";
 import { useLogin } from "@/shared/session/login";
 import { formatUnreadConversations } from "../api";
+import { UnreadBadge } from "./UnreadBadge";
 
 /**
- * How many conversations have unread messages, beside "Messages" in the menu (a dot on the collapsed rail). Kept
- * current by the hub's "Messages" signal, which reads every conversation query again.
+ * How many conversations have unread messages, beside "Messages" in the menu (a dot on the collapsed rail): not the
+ * muted ones, unless some of their unread messages mention the reader (as Telegram counts them; see countsAsUnread,
+ * which the thread's optimistic updates of this count follow). Kept current by the hub's "Messages" signal, which
+ * reads every conversation query again.
  */
 export function MessagesNavBadge() {
   const { t } = useLocale();
@@ -17,11 +20,11 @@ export function MessagesNavBadge() {
   if (label === null) return null;
 
   return (
-    <span className="ms-auto shrink-0 rounded-full bg-accent px-1.5 text-[0.6875rem] font-semibold leading-4 text-accent-foreground group-data-[state=collapsed]/sidebar:absolute group-data-[state=collapsed]/sidebar:end-0.5 group-data-[state=collapsed]/sidebar:top-0.5 group-data-[state=collapsed]/sidebar:size-2 group-data-[state=collapsed]/sidebar:p-0">
-      <span className="group-data-[state=collapsed]/sidebar:sr-only">
-        <span className="sr-only">{t("messages.unreadConversations")}: </span>
-        {label}
-      </span>
-    </span>
+    <UnreadBadge
+      label={label}
+      srLabel={t("messages.unreadConversations")}
+      className="ms-auto group-data-[state=collapsed]/sidebar:absolute group-data-[state=collapsed]/sidebar:end-0.5 group-data-[state=collapsed]/sidebar:top-0.5 group-data-[state=collapsed]/sidebar:size-2 group-data-[state=collapsed]/sidebar:min-w-0 group-data-[state=collapsed]/sidebar:p-0"
+      contentClassName="group-data-[state=collapsed]/sidebar:sr-only"
+    />
   );
 }

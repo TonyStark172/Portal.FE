@@ -22,8 +22,10 @@ type Picture = { element: HTMLImageElement; size: Size; url: string };
  * (mouse, finger or arrow keys) and zoomed (slider, wheel or +/−) behind a circle, always covering it; "Lưu ảnh"
  * saves the square around the circle as a 512 px JPEG.
  */
-export function AvatarCropper({ file, isSaving, onSave, onCancel }: {
+export function AvatarCropper({ file, isSaving, onSave, onCancel, title }: {
   file: File | null;
+  /** The dialog's title, when it is not the reader's own avatar being fitted (a group's photo). */
+  title?: string;
   isSaving: boolean;
   onSave: (avatar: Blob) => void;
   onCancel: () => void;
@@ -103,7 +105,7 @@ export function AvatarCropper({ file, isSaving, onSave, onCancel }: {
         <Modal.Dialog className="sm:max-w-sm">
           <Modal.CloseTrigger aria-label={t("common.close")} />
           <Modal.Header>
-            <Modal.Heading>{t("profile.avatar.edit")}</Modal.Heading>
+            <Modal.Heading>{title ?? t("profile.avatar.edit")}</Modal.Heading>
           </Modal.Header>
           <Modal.Body className="flex flex-col items-center gap-4">
             <div

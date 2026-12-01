@@ -11,7 +11,7 @@ import { PollCard } from "./PollCard";
 afterEach(() => vi.restoreAllMocks());
 
 const members: ConversationMemberDto[] = [
-  { userId: 2, fullName: "Lê Bình", avatarUrl: null, isActive: true, lastReadMessageId: 0, isAdmin: false, lastActiveAt: null },
+  { userId: 2, fullName: "Lê Bình", avatarUrl: null, isActive: true, lastReadMessageId: 0, role: "Member", lastActiveAt: null, onlineUntil: null, lastSeenApprox: null },
 ];
 
 function pollMessage(poll: Partial<ChatPollDto> = {}, senderId = 2): ChatMessageDto {
@@ -24,7 +24,10 @@ function pollMessage(poll: Partial<ChatPollDto> = {}, senderId = 2): ChatMessage
     sentAt: "2026-11-24T04:00:00Z",
     editedAt: null,
     isRecalled: false,
+    recalledById: null,
     isForwarded: false,
+    expiresAt: null,
+    replyRemoved: false,
     pinnedAt: null,
     pinnedById: null,
     replyTo: null,
@@ -32,6 +35,8 @@ function pollMessage(poll: Partial<ChatPollDto> = {}, senderId = 2): ChatMessage
     reactions: [],
     systemEvent: null,
     eventNames: [],
+    mentions: [],
+    clientMessageId: null,
     poll: {
       allowsMultipleChoices: false,
       allowsNewOptions: true,
@@ -48,13 +53,13 @@ function pollMessage(poll: Partial<ChatPollDto> = {}, senderId = 2): ChatMessage
 
 const NOW = Date.parse("2026-11-24T08:00:00Z");
 
-async function showPoll(message: ChatMessageDto, now = NOW) {
+async function showPoll(message: ChatMessageDto, now = NOW, readOnly = false) {
   const onVote = vi.fn(async () => {});
   const onAddOption = vi.fn(async () => {});
   const onShowVotes = vi.fn();
   await render(
     <Provider store={makeStore()}>
-      <PollCard message={message} members={members} myId={1} now={now} onVote={onVote} onAddOption={onAddOption} onShowVotes={onShowVotes} />
+      <PollCard message={message} members={members} myId={1} now={now} readOnly={readOnly} onVote={onVote} onAddOption={onAddOption} onShowVotes={onShowVotes} />
     </Provider>,
   );
   return { onVote, onAddOption, onShowVotes };
@@ -117,6 +122,16 @@ describe("a poll in the conversation", () => {
     expect(page.getByText(/^Còn /).query()).toBeNull();
     await expect.element(page.getByRole("radio", { name: /Phở/ })).toBeDisabled();
     expect(page.getByRole("button", { name: "Thêm phương án" }).query()).toBeNull();
+  });
+
+  test("in a dissolved group shows the votes as they stand, with no more votes or options", async () => {
+    const { onShowVotes } = await showPoll(pollMessage(), NOW, true);
+    await expect.element(page.getByRole("radio", { name: "Phở: 1 phiếu" })).toBeDisabled();
+    await expect.element(page.getByRole("radio", { name: /Cơm/ })).toBeDisabled();
+    expect(page.getByRole("button", { name: "Thêm phương án" }).query()).toBeNull();
+    // Who voted for what can still be read.
+    await page.getByRole("button", { name: "Xem bình chọn" }).click();
+    expect(onShowVotes).toHaveBeenCalled();
   });
 
   test("is ended: marked so, no more votes or options", async () => {

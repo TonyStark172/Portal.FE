@@ -178,6 +178,101 @@ const injectedRtkApi = api
         query: (queryArg) => ({
           url: `/api/Conversations/${queryArg.id}/leave`,
           method: "POST",
+          body: queryArg.body,
+        }),
+        invalidatesTags: ["Conversations"],
+      }),
+      setConversationMemberRole: build.mutation<
+        SetConversationMemberRoleApiResponse,
+        SetConversationMemberRoleApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/Conversations/${queryArg.id}/members/${queryArg.userId}/role`,
+          method: "PUT",
+          body: queryArg.setConversationMemberRoleCommand,
+        }),
+        invalidatesTags: ["Conversations"],
+      }),
+      transferGroupLeadership: build.mutation<
+        TransferGroupLeadershipApiResponse,
+        TransferGroupLeadershipApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/Conversations/${queryArg.id}/leadership`,
+          method: "POST",
+          body: queryArg.transferGroupLeadershipCommand,
+        }),
+        invalidatesTags: ["Conversations"],
+      }),
+      updateGroupPermissions: build.mutation<
+        UpdateGroupPermissionsApiResponse,
+        UpdateGroupPermissionsApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/Conversations/${queryArg.id}/permissions`,
+          method: "PUT",
+          body: queryArg.groupMemberPermissionsDto,
+        }),
+        invalidatesTags: ["Conversations"],
+      }),
+      updateGroupHistoryVisibility: build.mutation<
+        UpdateGroupHistoryVisibilityApiResponse,
+        UpdateGroupHistoryVisibilityApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/Conversations/${queryArg.id}/history-visibility`,
+          method: "PUT",
+          body: queryArg.updateGroupHistoryVisibilityCommand,
+        }),
+        invalidatesTags: ["Conversations"],
+      }),
+      getGroupPhoto: build.query<GetGroupPhotoApiResponse, GetGroupPhotoApiArg>(
+        {
+          query: (queryArg) => ({
+            url: `/api/Conversations/${queryArg.id}/photo`,
+          }),
+          providesTags: ["Conversations"],
+        },
+      ),
+      updateGroupPhoto: build.mutation<
+        UpdateGroupPhotoApiResponse,
+        UpdateGroupPhotoApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/Conversations/${queryArg.id}/photo`,
+          method: "PUT",
+          body: queryArg.body,
+        }),
+        invalidatesTags: ["Conversations"],
+      }),
+      deleteGroupPhoto: build.mutation<
+        DeleteGroupPhotoApiResponse,
+        DeleteGroupPhotoApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/Conversations/${queryArg.id}/photo`,
+          method: "DELETE",
+        }),
+        invalidatesTags: ["Conversations"],
+      }),
+      dissolveGroup: build.mutation<
+        DissolveGroupApiResponse,
+        DissolveGroupApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/Conversations/${queryArg.id}/dissolve`,
+          method: "POST",
+        }),
+        invalidatesTags: ["Conversations"],
+      }),
+      setConversationAutoDelete: build.mutation<
+        SetConversationAutoDeleteApiResponse,
+        SetConversationAutoDeleteApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/Conversations/${queryArg.id}/auto-delete`,
+          method: "PUT",
+          body: queryArg.setConversationAutoDeleteCommand,
         }),
         invalidatesTags: ["Conversations"],
       }),
@@ -209,6 +304,31 @@ const injectedRtkApi = api
         query: (queryArg) => ({
           url: `/api/Conversations/${queryArg.id}/read`,
           method: "PUT",
+          params: {
+            upToMessageId: queryArg.upToMessageId,
+          },
+        }),
+        invalidatesTags: ["Conversations"],
+      }),
+      markReactionsSeen: build.mutation<
+        MarkReactionsSeenApiResponse,
+        MarkReactionsSeenApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/Conversations/${queryArg.id}/reactions/seen`,
+          method: "PUT",
+          body: queryArg.markReactionsSeenCommand,
+        }),
+        invalidatesTags: ["Conversations"],
+      }),
+      markMentionsSeen: build.mutation<
+        MarkMentionsSeenApiResponse,
+        MarkMentionsSeenApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/Conversations/${queryArg.id}/mentions/seen`,
+          method: "PUT",
+          body: queryArg.markMentionsSeenCommand,
         }),
         invalidatesTags: ["Conversations"],
       }),
@@ -235,6 +355,28 @@ const injectedRtkApi = api
           url: `/api/Conversations/${queryArg.id}/messages`,
           method: "POST",
           body: queryArg.sendChatMessageCommand,
+        }),
+        invalidatesTags: ["Conversations"],
+      }),
+      forwardChatMessages: build.mutation<
+        ForwardChatMessagesApiResponse,
+        ForwardChatMessagesApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/Conversations/${queryArg.id}/messages/forward`,
+          method: "POST",
+          body: queryArg.forwardChatMessagesCommand,
+        }),
+        invalidatesTags: ["Conversations"],
+      }),
+      deleteChatMessages: build.mutation<
+        DeleteChatMessagesApiResponse,
+        DeleteChatMessagesApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/Conversations/${queryArg.id}/messages/delete`,
+          method: "POST",
+          body: queryArg.deleteChatMessagesCommand,
         }),
         invalidatesTags: ["Conversations"],
       }),
@@ -289,6 +431,16 @@ const injectedRtkApi = api
         }),
         providesTags: ["Conversations"],
       }),
+      unpinAllChatMessages: build.mutation<
+        UnpinAllChatMessagesApiResponse,
+        UnpinAllChatMessagesApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/Conversations/${queryArg.id}/pinned`,
+          method: "DELETE",
+        }),
+        invalidatesTags: ["Conversations"],
+      }),
       searchChatMessages: build.query<
         SearchChatMessagesApiResponse,
         SearchChatMessagesApiArg
@@ -314,6 +466,15 @@ const injectedRtkApi = api
             before: queryArg.before,
             pageSize: queryArg.pageSize,
           },
+        }),
+        providesTags: ["Conversations"],
+      }),
+      getSharedChatContentCounts: build.query<
+        GetSharedChatContentCountsApiResponse,
+        GetSharedChatContentCountsApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/Conversations/${queryArg.id}/shared/counts`,
         }),
         providesTags: ["Conversations"],
       }),
@@ -1363,6 +1524,24 @@ const injectedRtkApi = api
         query: () => ({ url: `/api/Profiles/me/onboarding`, method: "POST" }),
         invalidatesTags: ["Profiles"],
       }),
+      getMyPrivacySettings: build.query<
+        GetMyPrivacySettingsApiResponse,
+        GetMyPrivacySettingsApiArg
+      >({
+        query: () => ({ url: `/api/Profiles/me/privacy` }),
+        providesTags: ["Profiles"],
+      }),
+      updateMyPrivacySettings: build.mutation<
+        UpdateMyPrivacySettingsApiResponse,
+        UpdateMyPrivacySettingsApiArg
+      >({
+        query: (queryArg) => ({
+          url: `/api/Profiles/me/privacy`,
+          method: "PUT",
+          body: queryArg.updateMyPrivacySettingsCommand,
+        }),
+        invalidatesTags: ["Profiles"],
+      }),
       getProfile: build.query<GetProfileApiResponse, GetProfileApiArg>({
         query: (queryArg) => ({ url: `/api/Profiles/${queryArg.userId}` }),
         providesTags: ["Profiles"],
@@ -1585,6 +1764,52 @@ export type RemoveConversationMemberApiArg = {
 export type LeaveConversationApiResponse = unknown;
 export type LeaveConversationApiArg = {
   id: number;
+  body: null | LeaveConversationCommand;
+};
+export type SetConversationMemberRoleApiResponse = unknown;
+export type SetConversationMemberRoleApiArg = {
+  id: number;
+  userId: number;
+  setConversationMemberRoleCommand: SetConversationMemberRoleCommand;
+};
+export type TransferGroupLeadershipApiResponse = unknown;
+export type TransferGroupLeadershipApiArg = {
+  id: number;
+  transferGroupLeadershipCommand: TransferGroupLeadershipCommand;
+};
+export type UpdateGroupPermissionsApiResponse = unknown;
+export type UpdateGroupPermissionsApiArg = {
+  id: number;
+  groupMemberPermissionsDto: GroupMemberPermissionsDto;
+};
+export type UpdateGroupHistoryVisibilityApiResponse = unknown;
+export type UpdateGroupHistoryVisibilityApiArg = {
+  id: number;
+  updateGroupHistoryVisibilityCommand: UpdateGroupHistoryVisibilityCommand;
+};
+export type GetGroupPhotoApiResponse = unknown;
+export type GetGroupPhotoApiArg = {
+  id: number;
+};
+export type UpdateGroupPhotoApiResponse = /** status 200 OK */ GroupPhotoDto;
+export type UpdateGroupPhotoApiArg = {
+  id: number;
+  body: {
+    file: IFormFile;
+  };
+};
+export type DeleteGroupPhotoApiResponse = unknown;
+export type DeleteGroupPhotoApiArg = {
+  id: number;
+};
+export type DissolveGroupApiResponse = unknown;
+export type DissolveGroupApiArg = {
+  id: number;
+};
+export type SetConversationAutoDeleteApiResponse = unknown;
+export type SetConversationAutoDeleteApiArg = {
+  id: number;
+  setConversationAutoDeleteCommand: SetConversationAutoDeleteCommand;
 };
 export type SetConversationMutedApiResponse = unknown;
 export type SetConversationMutedApiArg = {
@@ -1598,6 +1823,17 @@ export type ClearConversationApiArg = {
 export type MarkConversationReadApiResponse = unknown;
 export type MarkConversationReadApiArg = {
   id: number;
+  upToMessageId?: number;
+};
+export type MarkReactionsSeenApiResponse = unknown;
+export type MarkReactionsSeenApiArg = {
+  id: number;
+  markReactionsSeenCommand: MarkReactionsSeenCommand;
+};
+export type MarkMentionsSeenApiResponse = unknown;
+export type MarkMentionsSeenApiArg = {
+  id: number;
+  markMentionsSeenCommand: MarkMentionsSeenCommand;
 };
 export type GetChatMessagesApiResponse = /** status 200 OK */ ChatMessagePage;
 export type GetChatMessagesApiArg = {
@@ -1611,6 +1847,17 @@ export type SendChatMessageApiResponse = /** status 200 OK */ ChatMessageDto;
 export type SendChatMessageApiArg = {
   id: number;
   sendChatMessageCommand: SendChatMessageCommand;
+};
+export type ForwardChatMessagesApiResponse = /** status 200 OK */ number[];
+export type ForwardChatMessagesApiArg = {
+  id: number;
+  forwardChatMessagesCommand: ForwardChatMessagesCommand;
+};
+export type DeleteChatMessagesApiResponse =
+  /** status 200 OK */ DeleteChatMessagesResultDto;
+export type DeleteChatMessagesApiArg = {
+  id: number;
+  deleteChatMessagesCommand: DeleteChatMessagesCommand;
 };
 export type CreateChatPollApiResponse = /** status 200 OK */ ChatMessageDto;
 export type CreateChatPollApiArg = {
@@ -1636,6 +1883,10 @@ export type GetPinnedChatMessagesApiResponse =
 export type GetPinnedChatMessagesApiArg = {
   id: number;
 };
+export type UnpinAllChatMessagesApiResponse = unknown;
+export type UnpinAllChatMessagesApiArg = {
+  id: number;
+};
 export type SearchChatMessagesApiResponse =
   /** status 200 OK */ ChatMessagePage;
 export type SearchChatMessagesApiArg = {
@@ -1651,6 +1902,11 @@ export type GetSharedChatContentApiArg = {
   kind: SharedChatContentKind;
   before?: number;
   pageSize?: number;
+};
+export type GetSharedChatContentCountsApiResponse =
+  /** status 200 OK */ SharedChatContentCountsDto;
+export type GetSharedChatContentCountsApiArg = {
+  id: number;
 };
 export type GetChatMessageApiResponse = /** status 200 OK */ ChatMessageDto;
 export type GetChatMessageApiArg = {
@@ -2153,6 +2409,13 @@ export type ConfirmEmailChangeApiArg = {
 };
 export type CompleteOnboardingApiResponse = unknown;
 export type CompleteOnboardingApiArg = void;
+export type GetMyPrivacySettingsApiResponse =
+  /** status 200 OK */ PrivacySettingsDto;
+export type GetMyPrivacySettingsApiArg = void;
+export type UpdateMyPrivacySettingsApiResponse = unknown;
+export type UpdateMyPrivacySettingsApiArg = {
+  updateMyPrivacySettingsCommand: UpdateMyPrivacySettingsCommand;
+};
 export type GetProfileApiResponse = /** status 200 OK */ ProfileDto;
 export type GetProfileApiArg = {
   userId: number;
@@ -2307,14 +2570,19 @@ export type ResetPasswordCommand = {
   code: string;
   newPassword: string;
 };
+export type ConversationRole = "Member" | "Deputy" | "Leader";
+export type LastSeenApprox =
+  "Recently" | "WithinWeek" | "WithinMonth" | "LongAgo" | null;
 export type ConversationMemberDto = {
   userId: number;
   fullName: string;
   avatarUrl: null | string;
   isActive: boolean;
   lastReadMessageId: number;
-  isAdmin: boolean;
+  role: ConversationRole;
   lastActiveAt: null | string;
+  onlineUntil: null | string;
+  lastSeenApprox: null | LastSeenApprox;
 };
 export type ChatMessageKind = "Text" | "System" | "Poll";
 export type PostFileKind = "Image" | "Attachment" | "Video";
@@ -2325,6 +2593,16 @@ export type ChatSystemEvent =
   | "MemberLeft"
   | "GroupRenamed"
   | "MessagePinned"
+  | "DeputyAppointed"
+  | "DeputyDismissed"
+  | "LeadershipTransferred"
+  | "LeadershipTransferredAutomatically"
+  | "GroupSettingsChanged"
+  | "GroupDissolved"
+  | "GroupPhotoChanged"
+  | "GroupPhotoRemoved"
+  | "HistoryVisibilityChanged"
+  | "AutoDeleteChanged"
   | null;
 export type ChatMessageSummaryDto = {
   id: number;
@@ -2337,6 +2615,18 @@ export type ChatMessageSummaryDto = {
   eventNames: string[];
   sentAt: string;
 };
+export type GroupMemberPermissionsDto = {
+  sendMessages: boolean;
+  sendPhotos: boolean;
+  sendVideos: boolean;
+  sendFiles: boolean;
+  sendLinks: boolean;
+  sendPolls: boolean;
+  sendReactions: boolean;
+  addMembers: boolean;
+  pinMessages: boolean;
+  changeInfo: boolean;
+};
 export type ConversationDto = {
   id: number;
   isGroup: boolean;
@@ -2344,10 +2634,19 @@ export type ConversationDto = {
   members: ConversationMemberDto[];
   lastMessage: null | ChatMessageSummaryDto;
   unreadCount: number;
+  unreadReactionCount: number;
+  unreadReactionMessageIds: number[];
+  unreadMentionCount: number;
+  unreadMentionMessageIds: number[];
   lastReadMessageId: number;
   lastMessageAt: null | string;
   isMuted: boolean;
-  isAdmin: boolean;
+  myRole: ConversationRole;
+  memberPermissions: GroupMemberPermissionsDto;
+  newMembersSeeHistory: boolean;
+  photoUrl: null | string;
+  dissolvedAt: null | string;
+  autoDeleteSeconds: number;
 };
 export type ConversationPage = {
   items: ConversationDto[];
@@ -2366,8 +2665,33 @@ export type RenameConversationCommand = {
 export type AddConversationMembersCommand = {
   userIds: number[];
 };
+export type LeaveConversationCommand = {
+  newLeaderId?: null | number;
+};
+export type SetConversationMemberRoleCommand = {
+  role: ConversationRole;
+};
+export type TransferGroupLeadershipCommand = {
+  userId: number;
+};
+export type UpdateGroupHistoryVisibilityCommand = {
+  newMembersSeeHistory: boolean;
+};
+export type GroupPhotoDto = {
+  photoUrl: string;
+};
+export type IFormFile = Blob;
+export type SetConversationAutoDeleteCommand = {
+  seconds: number;
+};
 export type SetConversationMutedCommand = {
   muted: boolean;
+};
+export type MarkReactionsSeenCommand = {
+  messageIds: number[];
+};
+export type MarkMentionsSeenCommand = {
+  messageIds: number[];
 };
 export type ChatReplyDto = {
   id: number;
@@ -2375,6 +2699,7 @@ export type ChatReplyDto = {
   content: string;
   isRecalled: boolean;
   attachmentKinds: PostFileKind[];
+  isHidden: boolean;
 };
 export type ChatAttachmentDto = {
   id: string;
@@ -2384,6 +2709,7 @@ export type ChatAttachmentDto = {
   size: number;
   width: null | number;
   height: null | number;
+  preview: null | string;
 };
 export type ChatReactionDto = {
   emoji: string;
@@ -2402,6 +2728,11 @@ export type ChatPollDto = {
   closedAt: null | string;
   options: ChatPollOptionDto[];
 };
+export type ChatMentionDto = {
+  userId: null | number;
+  offset: number;
+  length: number;
+};
 export type ChatMessageDto = {
   id: number;
   conversationId: number;
@@ -2411,6 +2742,7 @@ export type ChatMessageDto = {
   sentAt: string;
   editedAt: null | string;
   isRecalled: boolean;
+  recalledById: null | number;
   isForwarded: boolean;
   pinnedAt: null | string;
   pinnedById: null | number;
@@ -2420,6 +2752,10 @@ export type ChatMessageDto = {
   systemEvent: null | ChatSystemEvent;
   eventNames: string[];
   poll: null | ChatPollDto;
+  mentions: ChatMentionDto[];
+  clientMessageId: null | string;
+  expiresAt: null | string;
+  replyRemoved: boolean;
 };
 export type ChatMessagePage = {
   items: ChatMessageDto[];
@@ -2430,6 +2766,22 @@ export type SendChatMessageCommand = {
   content: string;
   replyToId?: null | number;
   attachmentIds: string[];
+  clientMessageId?: null | string;
+  mentions: ChatMentionDto[];
+};
+export type ForwardChatMessagesCommand = {
+  messageIds: number[];
+  conversationIds: number[];
+  userIds: number[];
+};
+export type DeleteChatMessagesResultDto = {
+  recalled: number[];
+  hidden: number[];
+  refused: number[];
+};
+export type DeleteChatMessagesCommand = {
+  messageIds: number[];
+  forEveryone: boolean;
 };
 export type CreateChatPollCommand = {
   question: string;
@@ -2456,8 +2808,14 @@ export type SharedChatItemPage = {
   nextBefore: null | number;
 };
 export type SharedChatContentKind = "Media" | "Files" | "Links";
+export type SharedChatContentCountsDto = {
+  media: number;
+  files: number;
+  links: number;
+};
 export type EditChatMessageCommand = {
   content: string;
+  mentions: ChatMentionDto[];
 };
 export type ReactToChatMessageCommand = {
   emoji?: null | string;
@@ -2473,7 +2831,6 @@ export type ForwardChatMessageCommand = {
   conversationIds: number[];
   userIds: number[];
 };
-export type IFormFile = Blob;
 export type ChatAttachmentUrlDto = {
   url: string;
   expiresAt: string;
@@ -3198,6 +3555,15 @@ export type RequestEmailChangeCommand = {
 export type ConfirmEmailChangeCommand = {
   code: string;
 };
+export type LastSeenVisibility = "Everyone" | "Nobody";
+export type PrivacySettingsDto = {
+  lastSeenVisibility: LastSeenVisibility;
+  defaultAutoDeleteSeconds: number;
+};
+export type UpdateMyPrivacySettingsCommand = {
+  lastSeenVisibility: LastSeenVisibility;
+  defaultAutoDeleteSeconds: number;
+};
 export type RoleDto = {
   id: number;
   name: string;
@@ -3291,18 +3657,33 @@ export const {
   useAddConversationMembersMutation,
   useRemoveConversationMemberMutation,
   useLeaveConversationMutation,
+  useSetConversationMemberRoleMutation,
+  useTransferGroupLeadershipMutation,
+  useUpdateGroupPermissionsMutation,
+  useUpdateGroupHistoryVisibilityMutation,
+  useGetGroupPhotoQuery,
+  useUpdateGroupPhotoMutation,
+  useDeleteGroupPhotoMutation,
+  useDissolveGroupMutation,
+  useSetConversationAutoDeleteMutation,
   useSetConversationMutedMutation,
   useClearConversationMutation,
   useMarkConversationReadMutation,
+  useMarkReactionsSeenMutation,
+  useMarkMentionsSeenMutation,
   useGetChatMessagesQuery,
   useSendChatMessageMutation,
+  useForwardChatMessagesMutation,
+  useDeleteChatMessagesMutation,
   useCreateChatPollMutation,
   useVoteChatPollMutation,
   useAddChatPollOptionMutation,
   useCloseChatPollMutation,
   useGetPinnedChatMessagesQuery,
+  useUnpinAllChatMessagesMutation,
   useSearchChatMessagesQuery,
   useGetSharedChatContentQuery,
+  useGetSharedChatContentCountsQuery,
   useGetChatMessageQuery,
   useEditChatMessageMutation,
   useRecallChatMessageMutation,
@@ -3408,6 +3789,8 @@ export const {
   useRequestEmailChangeMutation,
   useConfirmEmailChangeMutation,
   useCompleteOnboardingMutation,
+  useGetMyPrivacySettingsQuery,
+  useUpdateMyPrivacySettingsMutation,
   useGetProfileQuery,
   useGetAvatarQuery,
   useGetRolesQuery,

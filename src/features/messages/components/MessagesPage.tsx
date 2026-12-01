@@ -17,7 +17,8 @@ function readSelected(value: string | null): number | null {
 
 /**
  * Private messages: the conversations on the left, the open one on the right (with its details beside it when asked
- * for). A phone shows one at a time, the list first, and the back button of the conversation returns to it.
+ * for). As on Telegram the columns follow the room the page has, not the screen: below 45rem (a phone, or a narrow
+ * window) one column at a time, the list first, and the back button of the conversation returns to it.
  */
 export function MessagesPage() {
   const { t } = useLocale();
@@ -30,13 +31,13 @@ export function MessagesPage() {
   const select = (id: number | null) => router.replace(id === null ? "/messages" : `/messages?c=${id}`, { scroll: false });
 
   return (
-    <section className="messages-page flex overflow-hidden rounded-2xl border border-separator bg-background">
+    <section className="messages-page @container/messages flex overflow-hidden rounded-2xl border border-separator bg-background">
       <h1 className="sr-only">{t("messages.title")}</h1>
-      <aside className={`w-full shrink-0 border-separator md:w-80 md:border-e ${selectedId === null ? "" : "max-md:hidden"}`}>
+      <aside className={`w-full shrink-0 border-separator @min-[45rem]/messages:w-80 @min-[45rem]/messages:border-e ${selectedId === null ? "" : "@max-[45rem]/messages:hidden"}`}>
         <ConversationList selectedId={selectedId} onSelect={select} onNew={setStarting} myId={user?.id} />
       </aside>
 
-      <div className={`min-w-0 flex-1 ${selectedId === null ? "max-md:hidden" : ""}`}>
+      <div className={`min-w-0 flex-1 ${selectedId === null ? "@max-[45rem]/messages:hidden" : ""}`}>
         {selectedId === null ? (
           <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-sm text-muted">
             <Comments className="size-10 opacity-60" />

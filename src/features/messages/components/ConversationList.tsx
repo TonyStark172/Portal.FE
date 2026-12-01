@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Button, SearchField, Skeleton, Tooltip } from "@heroui/react";
 import { BellSlash, PencilToSquare, Persons } from "@gravity-ui/icons";
 import { useLoadMore } from "@/features/posts/hooks/useLoadMore";
@@ -8,9 +8,12 @@ import type { ConversationDto } from "@/shared/api/generated/portalApi";
 import { useLocale } from "@/shared/i18n";
 import { formatUnreadConversations, useGetConversationPagesInfiniteQuery } from "../api";
 import { listTime } from "../lib/messageTime";
-import { conversationName, previewText } from "../lib/messageText";
+import { useFlipList } from "../hooks/useFlipList";
+import { useTypingUsers } from "../hooks/useTyping";
+import { conversationName, givenName, previewText } from "../lib/messageText";
 import { ConversationAvatar } from "./ConversationAvatar";
 import { useDebounced } from "./PeoplePicker";
+import { MentionBadge, ReactionBadge, UnreadBadge } from "./UnreadBadge";
 
 /** The conversations of all the pages read so far, each once (one that moved to the top can still be on a later page). */
 function distinct(pages: { items: ConversationDto[] }[] | undefined): ConversationDto[] {
@@ -19,9 +22,37 @@ function distinct(pages: { items: ConversationDto[] }[] | undefined): Conversati
 }
 
 /**
+ * A row's second line: that someone is typing there, when anyone else is, or else the latest message (a reaction never
+ * takes its place: the row's reaction badge tells of new ones). Its own component, so each row can hear who is typing.
+ */
+function RowPreview({ conversation, myId, unread }: { conversation: ConversationDto; myId: number | undefined; unread: boolean }) {
+  const { t } = useLocale();
+  const last = conversation.lastMessage;
+  const typingIds = useTypingUsers(conversation.id, last ? `${last.id}:${last.senderId}` : "");
+  const typers = conversation.members.filter((member) => member.userId !== myId && typingIds.includes(member.userId));
+
+  if (typers.length > 0) {
+    const text = !conversation.isGroup
+      ? t("messages.typingHere")
+      : typers.length === 1
+        ? t("messages.typingOne").replace("{name}", givenName(typers[0].fullName))
+        : t("messages.typingMany").replace("{count}", String(typers.length));
+    return <span className={`min-w-0 flex-1 truncate text-xs text-accent ${unread ? "font-semibold" : ""}`}>{text}</span>;
+  }
+  return (
+    <span className={`min-w-0 flex-1 truncate text-xs ${unread ? "font-semibold text-foreground" : "text-muted"}`}>
+      {last ? previewText(last, conversation, myId, t) : ""}
+    </span>
+  );
+}
+
+/**
  * The current user's conversations, the latest message first, with what was said last and how many messages are
- * unread; searched by name. More are read when the end of the list is scrolled to; it is read again each minute too,
- * for who is active.
+ * unread, a heart while others' reactions to the reader's messages there are new to them (as on Telegram: a reaction
+ * does not move a conversation), and an @ while messages there that mention the reader are not seen yet (in the accent
+ * even when it is muted). Searched by name. More are read when the end of the list is scrolled to; it
+ * is read again each minute too, for who is active. A conversation that moves (a new message brings it to the top)
+ * slides to its new place; other search results replace the list at once.
  */
 export function ConversationList({ selectedId, onSelect, onNew, myId }: {
   selectedId: number | null;
@@ -36,6 +67,8 @@ export function ConversationList({ selectedId, onSelect, onNew, myId }: {
     useGetConversationPagesInfiniteQuery({ search: term }, { pollingInterval: 60_000 });
   const conversations = useMemo(() => distinct(currentData?.pages), [currentData]);
   const sentinel = useLoadMore({ hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage });
+  const listRef = useRef<HTMLUListElement>(null);
+  useFlipList(listRef, term);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -90,12 +123,12 @@ export function ConversationList({ selectedId, onSelect, onNew, myId }: {
           <p className="p-6 text-center text-sm text-muted">{t(term ? "messages.noResults" : "messages.noConversations")}</p>
         )}
 
-        <ul className="flex flex-col gap-0.5">
+        <ul ref={listRef} className="flex flex-col gap-0.5">
           {conversations.map((conversation) => {
             const unread = formatUnreadConversations(conversation.unreadCount);
-            const last = conversation.lastMessage;
+            const shownAt = conversation.lastMessage?.sentAt;
             return (
-              <li key={conversation.id}>
+              <li key={conversation.id} data-flip-key={conversation.id}>
                 <button
                   type="button"
                   aria-current={conversation.id === selectedId ? "true" : undefined}
@@ -106,19 +139,14 @@ export function ConversationList({ selectedId, onSelect, onNew, myId }: {
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="flex items-baseline gap-2">
                       <span className={`min-w-0 flex-1 truncate text-sm ${unread ? "font-semibold" : "font-medium"}`}>{conversationName(conversation, t)}</span>
-                      {last && <span className="shrink-0 text-xs text-muted">{listTime(last.sentAt, locale)}</span>}
+                      {shownAt && <span className="shrink-0 text-xs text-muted">{listTime(shownAt, locale)}</span>}
                     </span>
                     <span className="flex items-center gap-2">
-                      <span className={`min-w-0 flex-1 truncate text-xs ${unread ? "font-semibold text-foreground" : "text-muted"}`}>
-                        {last ? previewText(last, conversation, myId, t) : ""}
-                      </span>
+                      <RowPreview conversation={conversation} myId={myId} unread={!!unread} />
                       {conversation.isMuted && <BellSlash className="size-3.5 shrink-0 text-muted" aria-label={t("messages.muted")} />}
-                      {unread && (
-                        <span className={`shrink-0 rounded-full px-1.5 text-[0.6875rem] font-semibold leading-4 ${conversation.isMuted ? "bg-default text-muted" : "bg-accent text-accent-foreground"}`}>
-                          <span className="sr-only">{t("messages.unread")}: </span>
-                          {unread}
-                        </span>
-                      )}
+                      {conversation.unreadReactionCount > 0 && <ReactionBadge srLabel={t("messages.unreadReactions")} />}
+                      {conversation.unreadMentionCount > 0 && <MentionBadge srLabel={t("messages.mentions.unread")} />}
+                      {unread && <UnreadBadge label={unread} srLabel={t("messages.unread")} muted={conversation.isMuted} />}
                     </span>
                   </span>
                 </button>
